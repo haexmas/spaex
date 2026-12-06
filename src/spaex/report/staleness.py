@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 from spaex.behavior.decisions import DecisionsStoreError
@@ -12,17 +13,32 @@ from spaex.behavior.state import assess, diagnose
 from spaex.paths import SPAEX_DIRNAME, composed_constitution_path
 
 
+@dataclass(frozen=True)
+class ConstitutionState:
+    """Whether the composed file is stale, and what the analysis still owes (Spec 032)."""
+
+    stale: bool = False
+    unanalyzed_fragments: tuple[str, ...] = ()
+    open_contradiction_count: int = 0
+    open_duplicate_count: int = 0
+
+
 def check_constitution_staleness(repo_root: Path) -> bool:
-    """Whether `.spaex/constitution.md` is stale against its own fragments.
+    """Whether `.spaex/constitution.md` is stale against its own fragments."""
+    return constitution_state(repo_root).stale
+
+
+def constitution_state(repo_root: Path) -> ConstitutionState:
+    """Staleness of `.spaex/constitution.md` and the state of its analysis.
 
     Spec 030: renders the expected text purely from the already-materialized,
     git-tracked fragments and decisions (research R4, R12) - the same
     comparison `spaex constitution build --check` makes, without its
     resolve/materialize step, so this never touches the network or the local
-    molecule cache. Stale means: the file is missing, is format version 1,
-    differs from a fresh render, or no completed contradiction check covers
-    these fragments. Returns `False` when there are no fragments and no
-    composed constitution (nothing to be stale).
+    molecule cache. Stale means: the file is missing, is format version 1, or
+    differs from a fresh render. Fragments that are not analyzed and findings
+    that are open do not make the file stale; they are reported next to it.
+    Nothing is stale when there are no fragments and no composed constitution.
     """
     constitution_d = repo_root / SPAEX_DIRNAME / CONSTITUTION_D_DIRNAME
     fragments: list[BehaviorFragment] = []
@@ -38,17 +54,24 @@ def check_constitution_staleness(repo_root: Path) -> bool:
                     invalid_fragment = True
 
     if invalid_fragment:
-        return True
+        return ConstitutionState(stale=True)
 
     path = composed_constitution_path(repo_root)
     if not fragments:
-        return path.exists()
+        return ConstitutionState(stale=path.exists())
 
     try:
         assessment = assess(
             fragments, repo_root=repo_root, spaex_dir=repo_root / SPAEX_DIRNAME
         )
         existing = path.read_text(encoding="utf-8") if path.exists() else None
-        return diagnose(assessment, existing) != "current"
+        return ConstitutionState(
+            stale=diagnose(assessment, existing) in ("missing", "version", "out-of-date"),
+            unanalyzed_fragments=assessment.unanalyzed,
+            open_contradiction_count=len(assessment.open_contradictions),
+            open_duplicate_count=sum(
+                finding.kind == "duplicate" for finding in assessment.open_findings
+            ),
+        )
     except (DecisionsStoreError, RenderError):
-        return True
+        return ConstitutionState(stale=True)

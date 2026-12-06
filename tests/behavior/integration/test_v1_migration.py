@@ -18,9 +18,8 @@ import pytest
 from spaex.behavior.decisions import Choice
 from spaex.cli import install as install_cli
 from spaex.cli.main import main
-from spaex.util.errors import HaexError
 
-from ..conftest import Operator, StubCheck, make_finding
+from ..conftest import Operator, StubCheck, make_finding, run_analyze
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git binary required")
 
@@ -115,7 +114,10 @@ def v1_repo(
             and ".constitution.d.staging" not in p.parts
         }
 
-    return SimpleNamespace(consumer=consumer, install=install, snapshot=snapshot)
+    def analyze() -> int:
+        return run_analyze(consumer, state_root, monkeypatch)
+
+    return SimpleNamespace(consumer=consumer, install=install, analyze=analyze, snapshot=snapshot)
 
 
 def _contradiction(stub: StubCheck) -> None:
@@ -140,7 +142,7 @@ def test_check_reports_the_old_format_before_the_install(
     assert stub_check.calls == 0
 
 
-def test_one_install_replaces_the_file_removes_legacy_files_and_asks_again(
+def test_one_install_replaces_the_file_and_removes_legacy_files_without_asking(
     v1_repo: SimpleNamespace, stub_check: StubCheck, operator: Operator
 ) -> None:
     _contradiction(stub_check)
@@ -149,17 +151,33 @@ def test_one_install_replaces_the_file_removes_legacy_files_and_asks_again(
 
     assert v1_repo.install() == 0
 
-    assert stub_check.calls == 1
-    assert len(operator.asked) == 1, "old answers are not reused as decisions"
+    assert stub_check.calls == 0, "an install calls no model"
+    assert operator.asked == []
     text = (spaex_dir / "constitution.md").read_text(encoding="utf-8")
     assert text.split("\n", 1)[0].endswith('version="2" -->')
     assert f'<!-- spaex-fragment id="{_TABS}/tabs" -->' in text
     assert "intro\n**MUST** always use tabs.\noutro\n" in text
-    assert f'<!-- spaex-excluded kept="{_TABS}/tabs:2-2"' in text
+    assert "<!-- spaex-excluded" not in text
     assert "_[from `" not in text, "no clause-style provenance is left"
     assert not (spaex_dir / "clarifications.json").exists()
     assert not (spaex_dir / ".stale").exists()
     assert (spaex_dir / "decisions.json").exists()
+
+
+def test_the_analysis_after_the_move_asks_again(
+    v1_repo: SimpleNamespace, stub_check: StubCheck, operator: Operator
+) -> None:
+    _contradiction(stub_check)
+    operator.default = Choice(kind="keep", kept=0)
+    assert v1_repo.install() == 0
+
+    assert v1_repo.analyze() == 0
+
+    assert stub_check.calls == 1
+    assert len(operator.asked) == 1, "old answers are not reused as decisions"
+    text = (v1_repo.consumer / ".spaex" / "constitution.md").read_text(encoding="utf-8")
+    # the rule sits in one paragraph with its intro and outro, so that paragraph is the passage
+    assert f'<!-- spaex-excluded kept="{_TABS}/tabs:1-3"' in text
 
 
 def test_a_second_install_changes_nothing(
@@ -168,6 +186,7 @@ def test_a_second_install_changes_nothing(
     _contradiction(stub_check)
     operator.default = Choice(kind="keep", kept=0)
     assert v1_repo.install() == 0
+    assert v1_repo.analyze() == 0
     after_first = v1_repo.snapshot()
     calls = stub_check.calls
 
@@ -178,7 +197,7 @@ def test_a_second_install_changes_nothing(
     assert len(operator.asked) == 1
 
 
-def test_check_is_green_after_the_move(
+def test_check_is_green_after_the_move_and_an_analysis(
     v1_repo: SimpleNamespace,
     stub_check: StubCheck,
     operator: Operator,
@@ -186,6 +205,7 @@ def test_check_is_green_after_the_move(
 ) -> None:
     stub_check.factory = lambda fragments: []
     assert v1_repo.install() == 0
+    assert v1_repo.analyze() == 0
     capsys.readouterr()
 
     rc = main(["--repo-root", str(v1_repo.consumer), "constitution", "build", "--check"])
@@ -193,17 +213,20 @@ def test_check_is_green_after_the_move(
     assert "is current" in capsys.readouterr().out
 
 
-def test_without_an_operator_the_move_stops_and_changes_nothing(
+def test_without_an_operator_the_move_completes_and_the_finding_stays_open(
     v1_repo: SimpleNamespace, stub_check: StubCheck
 ) -> None:
-    """The findings must be asked; with no way to ask, the v1 files stay exactly as they were."""
-    import io
-
+    """Nobody can be asked: the format still moves, and the analysis reports what is open."""
     _contradiction(stub_check)
-    before = v1_repo.snapshot()
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr("sys.stdin", io.StringIO(""))
-        with pytest.raises(HaexError) as caught:
-            v1_repo.install()
-    assert caught.value.exit_code == 21
-    assert v1_repo.snapshot() == before
+    spaex_dir = v1_repo.consumer / ".spaex"
+
+    assert v1_repo.install() == 0
+    assert (spaex_dir / "constitution.md").read_text(encoding="utf-8").split("\n", 1)[
+        0
+    ].endswith('version="2" -->')
+    assert not (spaex_dir / "clarifications.json").exists()
+
+    assert v1_repo.analyze() == 21
+    assert "<!-- spaex-excluded" not in (spaex_dir / "constitution.md").read_text(
+        encoding="utf-8"
+    )

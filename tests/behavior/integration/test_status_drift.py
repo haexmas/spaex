@@ -247,12 +247,12 @@ def _stale(repo: Path, capsys) -> bool:
     return bool(payload["constitution"]["stale"])
 
 
-def test_constitution_is_stale_when_the_check_state_is_missing(tmp_path: Path, capsys) -> None:
-    """Spec 030: a file that matches the fragments but was never checked is stale."""
+def test_constitution_is_not_stale_when_it_was_never_analyzed(tmp_path: Path, capsys) -> None:
+    """Spec 032: a file that matches the fragments is current; a missing analysis is not drift."""
     repo = _consistent_repo(tmp_path)
     assert _stale(repo, capsys) is False
     (repo / ".spaex/decisions.json").unlink()
-    assert _stale(repo, capsys) is True
+    assert _stale(repo, capsys) is False
 
 
 def test_constitution_is_stale_when_the_text_was_altered(tmp_path: Path, capsys) -> None:

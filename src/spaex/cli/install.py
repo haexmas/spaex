@@ -902,8 +902,8 @@ def _run_behavior_pipeline(
     files (`.spaex/constitution.d/`, `.spaex/constitution.md`,
     `.spaex/decisions.json`) survive the swap. Fast-path exits when no
     molecule declares behavior fragments and no project-local fragment is
-    configured. Check and render failures surface as typed HaexError with
-    exit codes 20-22 / 30-34; a finding nobody can answer is exit 21.
+    configured. No model is called and nothing is asked (Spec 032); pre-check
+    and render failures surface as typed HaexError with exit codes 20-22.
     """
     outcome = behavior_orchestrate.run(
         repo_root=repo_root,
@@ -911,12 +911,13 @@ def _run_behavior_pipeline(
         resolved=resolved,
         project_local=project_local,
     )
-    if outcome.published and not outcome.skipped_check:
+    if outcome.published and outcome.unanalyzed_count:
         sys.stdout.write(
             f"composed .spaex/constitution.md ({outcome.fragment_count} fragment(s), "
             f"{outcome.decision_count} decision(s))\n"
         )
-    elif outcome.skipped_check:
+        sys.stdout.write(behavior_orchestrate.unanalyzed_hint(outcome))
+    elif outcome.published:
         sys.stdout.write(
             f"reused .spaex/constitution.md ({outcome.fragment_count} fragment(s), "
             "fragments and decisions unchanged, no check needed)\n"

@@ -13,7 +13,7 @@ from spaex.behavior.composer.prompt import effective_prompt_sha256, load_effecti
 from spaex.behavior.decisions import DECISIONS_FILENAME, Checked, DecisionStore, save
 from spaex.behavior.fragment import BehaviorFragment
 from spaex.behavior.state import expected_text, fragments_fingerprint
-from spaex.report.staleness import check_constitution_staleness
+from spaex.report.staleness import check_constitution_staleness, constitution_state
 
 _FRAGMENT_TEXT = (
     "---\nid: ledger-routing\nkind: constitution_fragment\n"
@@ -42,7 +42,9 @@ def _write_constitution(repo_root: Path, fragment: BehaviorFragment) -> None:
 
 def _write_checked(repo_root: Path, fragment: BehaviorFragment) -> None:
     prompt_hash = effective_prompt_sha256(load_effective_check_prompt(repo_root))
-    store = DecisionStore(checked=Checked(fragments_fingerprint([fragment]), prompt_hash))
+    store = DecisionStore(
+        schema_version=1, checked=Checked(fragments_fingerprint([fragment]), prompt_hash)
+    )
     save(repo_root / ".spaex" / DECISIONS_FILENAME, store)
 
 
@@ -91,24 +93,32 @@ def test_format_version_1_file_is_stale(tmp_path: Path) -> None:
     assert check_constitution_staleness(tmp_path) is True
 
 
-def test_correct_text_without_a_completed_check_is_stale(tmp_path: Path) -> None:
-    """No decisions file means no completed check covers the fragments."""
+def test_correct_text_that_was_never_analyzed_is_current_and_named_as_unanalyzed(
+    tmp_path: Path,
+) -> None:
+    """Spec 032: a missing analysis does not make the file stale; it is reported next to it."""
     fragment = _write_fragment(tmp_path)
     _write_constitution(tmp_path, fragment)
 
-    assert check_constitution_staleness(tmp_path) is True
+    state = constitution_state(tmp_path)
+
+    assert state.stale is False
+    assert state.unanalyzed_fragments == (fragment.scoped_id,)
 
 
-def test_check_state_for_other_fragments_is_stale(tmp_path: Path) -> None:
+def test_a_check_state_for_other_fragments_leaves_these_unanalyzed(tmp_path: Path) -> None:
     """A recorded check that covers different text does not cover these fragments."""
     fragment = _write_fragment(tmp_path)
     _write_constitution(tmp_path, fragment)
     save(
         tmp_path / ".spaex" / DECISIONS_FILENAME,
-        DecisionStore(checked=Checked("0" * 64, "1" * 64)),
+        DecisionStore(schema_version=1, checked=Checked("0" * 64, "1" * 64)),
     )
 
-    assert check_constitution_staleness(tmp_path) is True
+    state = constitution_state(tmp_path)
+
+    assert state.stale is False
+    assert state.unanalyzed_fragments == (fragment.scoped_id,)
 
 
 def test_invalid_existing_fragment_is_stale(tmp_path: Path) -> None:

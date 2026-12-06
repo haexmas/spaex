@@ -206,5 +206,5 @@ def test_the_composed_file_names_no_check_data(tmp_path: Path, stub_check: StubC
     (tmp_path / "repo" / ".spaex" / "check-prompt.md").write_text("a different check prompt\n")
     _outcome, second = _run(tmp_path, resolved)
 
-    assert stub_check.calls == 2, "the changed prompt re-runs the check"
+    assert stub_check.calls == 0, "composing the text calls no model"
     assert first == second

@@ -7,14 +7,14 @@ Runs the whole per-project behavior pipeline inside a single transaction:
    and run the mechanical pre-check (exit 20 / 22 on collision).
 3. Load the persisted decisions (`.spaex/decisions.json`) and relate them to the
    fragments (`state.assess`).
-4. Run the check (the only model call) when no completed check covers exactly
-   these fragments and the effective check prompt, or when forced. Ask the
-   operator about every finding that has no valid decision; a refusal or a
-   non-interactive terminal aborts with exit 21 before anything is written.
-5. Render the constitution with spaex's own code, verify it against the
+4. Render the constitution with spaex's own code, verify it against the
    fragments, and COMMIT `.spaex/constitution.d/`, `.spaex/constitution.md` and
    `.spaex/decisions.json` in a rollback-safe sequence. Any failure leaves
    tracked files byte-unchanged (FR-019).
+
+No model is called here and nothing is asked (Spec 032): finding contradictions
+and duplicates is `analysis.analyze`, which the operator starts with
+`spaex analyze`. This pass only reports how many fragments are not analyzed.
 
 The empty fragment set path (FR-017d) removes the composed constitution and the
 decisions and clears the staging tree without invoking the model.
@@ -29,24 +29,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from spaex.behavior.ask import OperatorDecision, default_operator_decision
-from spaex.behavior.composer.check import check_fragments
 from spaex.behavior.composer.failure import ComposerFailureCategory, raise_for
-from spaex.behavior.composer.invoke import (
-    InvokeOptions,
-    resolve_composer_log_path,
-    truncate_composer_log,
-)
-from spaex.behavior.decisions import (
-    DECISIONS_FILENAME,
-    Checked,
-    Decision,
-    DecisionStore,
-    PassageRef,
-    save,
-    utc_timestamp,
-    valid_decisions,
-)
+from spaex.behavior.decisions import DECISIONS_FILENAME, DecisionStore, save
 from spaex.behavior.emit import emit_rendered, remove_if_exists
 from spaex.behavior.fragment import BehaviorFragment
 from spaex.behavior.materialize import MoleculeInput, materialize
@@ -75,7 +59,7 @@ class BehaviorOutcome:
 
     fragment_count: int
     published: bool = False
-    skipped_check: bool = False
+    unanalyzed_count: int = 0
     removed_constitution: bool = False
     decision_count: int = 0
     excluded_count: int = 0
@@ -90,9 +74,6 @@ def run(
     state_root: Path,
     resolved: Sequence[ResolvedMolecule],
     project_local: Sequence[BehaviorFragment] = (),
-    invoke_options: InvokeOptions | None = None,
-    operator_decision: OperatorDecision | None = None,
-    force_check: bool = False,
     spaex_dir: Path | None = None,
     preamble: str = "",
 ) -> BehaviorOutcome:
@@ -108,10 +89,6 @@ def run(
     are untouched and no `.spaex/` scratch directories are created,
     keeping the behavior pass invisible to consumers whose molecules
     ship no behavior fragments (FR-017d).
-
-    `operator_decision` answers each finding in place of prompting stdin (test
-    seam). `force_check` reruns the check even when a completed one covers the
-    current fragments (`spaex constitution build --force`).
     """
     spaex_dir = spaex_dir if spaex_dir is not None else repo_root / SPAEX_DIR
     if not project_local and not _any_declares_behavior(resolved):
@@ -155,18 +132,8 @@ def run(
 
     try:
         assessment = assess(fragments, repo_root=repo_root, spaex_dir=spaex_dir)
-        store = assessment.store
-        checked_now = assessment.check_needed or force_check
-        if checked_now:
-            store = _check_and_decide(
-                assessment,
-                repo_root=repo_root,
-                invoke_options=invoke_options,
-                operator_decision=operator_decision or default_operator_decision,
-            )
-        valid = valid_decisions(store, fragments)
-        # Decisions about passages that no longer exist are dropped, not kept around.
-        store = replace(store, decisions={d.key: d for d in valid})
+        valid = assessment.valid
+        store = _pruned(assessment)
 
         try:
             text = expected_text(fragments, valid, preamble=preamble)
@@ -203,7 +170,7 @@ def run(
     return BehaviorOutcome(
         fragment_count=len(fragments),
         published=True,
-        skipped_check=not checked_now,
+        unanalyzed_count=len(assessment.unanalyzed),
         decision_count=len(valid),
         excluded_count=text.count("<!-- spaex-excluded "),
         dedup_provenance=dedup_provenance,
@@ -238,48 +205,30 @@ def current_assessment(
     return assess(fragments, repo_root=repo_root, spaex_dir=spaex_dir)
 
 
-def _check_and_decide(
-    assessment: Assessment,
-    *,
-    repo_root: Path,
-    invoke_options: InvokeOptions | None,
-    operator_decision: OperatorDecision,
-) -> DecisionStore:
-    """Run the check, ask about every undecided finding, return the updated store."""
-    truncate_composer_log(
-        resolve_composer_log_path(invoke_options or InvokeOptions(), repo_root)
-    )
-    findings = check_fragments(
-        assessment.fragments,
-        repo_root=repo_root,
-        options=invoke_options,
-        prompt_text=assessment.prompt_text,
-    )
-    decided = {decision.key for decision in assessment.valid}
+def _pruned(assessment: Assessment) -> DecisionStore:
+    """The store without what refers to passages or fragments that are gone."""
     store = assessment.store
-    for finding in sorted(
-        findings,
-        key=lambda f: (f.passages[0].scoped_id, f.passages[0].start, f.key),
-    ):
-        if finding.key in decided:
-            continue
-        asked_at = utc_timestamp()
-        choice = operator_decision(finding)
-        store = store.with_decision(
-            Decision(
-                key=finding.key,
-                kind=finding.kind,
-                summary=finding.summary,
-                passages=tuple(
-                    PassageRef(p.scoped_id, p.text_hash, p.text) for p in finding.passages
-                ),
-                choice=choice,
-                asked_at=asked_at,
-                answered_at=utc_timestamp(),
-            )
+    present = {fragment.scoped_id for fragment in assessment.fragments}
+    analysis = store.analysis
+    if analysis is not None:
+        analysis = replace(
+            analysis,
+            fragments={k: v for k, v in analysis.fragments.items() if k in present},
         )
-        decided.add(finding.key)
-    return store.with_checked(Checked(assessment.fingerprint, assessment.prompt_hash))
+    return replace(
+        store,
+        decisions={decision.key: decision for decision in assessment.valid},
+        open=assessment.open_findings,
+        analysis=analysis,
+    )
+
+
+def unanalyzed_hint(outcome: BehaviorOutcome, *, local: bool = False) -> str:
+    """The line a command prints when fragments are not analyzed, else ``""``."""
+    if not outcome.unanalyzed_count:
+        return ""
+    command = "spaex analyze --local" if local else "spaex analyze"
+    return f"{outcome.unanalyzed_count} fragment(s) not analyzed; run `{command}`\n"
 
 
 def _publish_empty_artifacts(
@@ -453,4 +402,5 @@ __all__ = [
     "PrecheckOutcome",
     "current_assessment",
     "run",
+    "unanalyzed_hint",
 ]

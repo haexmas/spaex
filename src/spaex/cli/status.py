@@ -81,6 +81,9 @@ def _render_constitution_summary(
         "contributing_molecules": list(summary.contributing_molecules),
         "project_local_fragment_ids": list(summary.project_local_fragment_ids),
         "stale": summary.stale,
+        "unanalyzed_fragments": list(summary.unanalyzed_fragments),
+        "open_contradiction_count": summary.open_contradiction_count,
+        "open_duplicate_count": summary.open_duplicate_count,
     }
 
 
@@ -96,7 +99,7 @@ def _render_drift_finding(finding: DriftFinding) -> dict[str, object]:
 
 def _build_status_record(report: CompositionReport) -> dict[str, object]:
     return {
-        "format_version": 2,
+        "format_version": 3,
         "molecules": [_render_molecule_record(m) for m in report.molecules],
         "constitution": _render_constitution_summary(report.constitution),
         "drift": [_render_drift_finding(d) for d in report.drift],
@@ -162,7 +165,7 @@ def _render_constitution_text(summary: object) -> list[str]:
     contributing = ", ".join(summary["contributing_molecules"]) or "none"
     project_local = ", ".join(summary["project_local_fragment_ids"]) or "none"
     status = "stale" if summary["stale"] else "current"
-    return [
+    lines = [
         f"Constitution: {summary['fragment_count']} fragments ({breakdown})",
         f"  decisions: {summary['decision_count']}, "
         f"excluded passages: {summary['excluded_passage_count']}",
@@ -170,6 +173,18 @@ def _render_constitution_text(summary: object) -> list[str]:
         f"  project-local fragments: {project_local}",
         f"  status: {status}",
     ]
+    unanalyzed = summary["unanalyzed_fragments"]
+    if unanalyzed:
+        lines.append(
+            f"  not analyzed: {len(unanalyzed)} fragment(s) ({', '.join(unanalyzed)}); "
+            "run `spaex analyze`"
+        )
+    if summary["open_contradiction_count"] or summary["open_duplicate_count"]:
+        lines.append(
+            f"  open findings: {summary['open_contradiction_count']} contradiction(s), "
+            f"{summary['open_duplicate_count']} duplicate(s)"
+        )
+    return lines
 
 
 def _render_drift_text(drift: list[object]) -> list[str]:

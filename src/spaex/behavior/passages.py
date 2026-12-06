@@ -17,6 +17,11 @@ from dataclasses import dataclass
 from spaex.behavior.fragment import BehaviorFragment
 
 _FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_HEADING_RE = re.compile(r"^ {0,3}#{1,6}(?:\s|$)")
+_LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s")
+
+#: An open fenced code block: its marker character and the marker's length.
+_Fence = tuple[str, int]
 
 
 class PassageError(ValueError):
@@ -60,6 +65,76 @@ class Passage:
         return text_hash(self.text)
 
 
+def _next_fence(fence: _Fence | None, line: str) -> _Fence | None:
+    """The open fence after `line`, given the one open before it."""
+    match = _FENCE_RE.match(line)
+    if match is None:
+        return fence
+    marker, suffix = match.groups()
+    if fence is None:
+        if marker[0] == "`" and "`" in suffix:
+            return None
+        return (marker[0], len(marker))
+    if marker[0] == fence[0] and len(marker) >= fence[1] and not suffix.strip():
+        return None
+    return fence
+
+
+def units(fragment: BehaviorFragment) -> tuple[tuple[int, int], ...]:
+    """Line ranges (1-based, inclusive) of the fixed passages of a fragment body.
+
+    A unit is a heading line, a list item with its continuation lines, a
+    paragraph, or a whole fenced code block. A nested list item is a unit of
+    its own. Units depend only on the fragment text, so a finding or decision
+    that names one means the same lines on every run (Spec 032, research R4).
+    """
+    lines = canonical_lines(fragment.body)
+    result: list[tuple[int, int]] = []
+    start: int | None = None
+    fence: _Fence | None = None
+
+    def close(end: int) -> None:
+        nonlocal start
+        if start is not None:
+            result.append((start, end))
+            start = None
+
+    for number, line in enumerate(lines, start=1):
+        was_fenced = fence is not None
+        fence = _next_fence(fence, line)
+        if was_fenced:
+            if fence is None:
+                close(number)
+            continue
+        if fence is not None:
+            close(number - 1)
+            start = number
+        elif not line.strip():
+            close(number - 1)
+        elif _HEADING_RE.match(line):
+            close(number - 1)
+            result.append((number, number))
+        elif start is None or _LIST_ITEM_RE.match(line):
+            close(number - 1)
+            start = number
+    close(len(lines))
+    return tuple(result)
+
+
+def widen_to_units(fragment: BehaviorFragment, start: int, end: int) -> tuple[int, int]:
+    """The smallest run of whole units that contains lines `start`..`end`."""
+    touched = [
+        (unit_start, unit_end)
+        for unit_start, unit_end in units(fragment)
+        if unit_start <= end and unit_end >= start
+    ]
+    if not touched:
+        raise PassageError(
+            f"{fragment.scoped_id}: lines {start}-{end} contain no instruction"
+        )
+    return touched[0][0], touched[-1][1]
+
+
 def validate_range(fragment: BehaviorFragment, start: int, end: int) -> Passage:
     """Return the passage `start`..`end` of `fragment`, or raise `PassageError`.
 
@@ -76,33 +151,15 @@ def validate_range(fragment: BehaviorFragment, start: int, end: int) -> Passage:
     chosen = lines[start - 1 : end]
     if all(not line.strip() for line in chosen):
         raise PassageError(f"{fragment.scoped_id}: lines {start}-{end} are blank")
-    fence: tuple[str, int] | None = None
+    fence: _Fence | None = None
     for line in lines[: start - 1]:
-        match = _FENCE_RE.match(line)
-        if match is None:
-            continue
-        marker, suffix = match.groups()
-        if fence is None:
-            if marker[0] == "`" and "`" in suffix:
-                continue
-            fence = (marker[0], len(marker))
-        elif marker[0] == fence[0] and len(marker) >= fence[1] and not suffix.strip():
-            fence = None
+        fence = _next_fence(fence, line)
     if fence is not None:
         raise PassageError(
             f"{fragment.scoped_id}: lines {start}-{end} start inside a fenced code block"
         )
     for line in chosen:
-        match = _FENCE_RE.match(line)
-        if match is None:
-            continue
-        marker, suffix = match.groups()
-        if fence is None:
-            if marker[0] == "`" and "`" in suffix:
-                continue
-            fence = (marker[0], len(marker))
-        elif marker[0] == fence[0] and len(marker) >= fence[1] and not suffix.strip():
-            fence = None
+        fence = _next_fence(fence, line)
     if fence is not None:
         raise PassageError(
             f"{fragment.scoped_id}: lines {start}-{end} cut a fenced code block"
@@ -151,5 +208,7 @@ __all__ = [
     "fragment_index",
     "locate",
     "text_hash",
+    "units",
     "validate_range",
+    "widen_to_units",
 ]

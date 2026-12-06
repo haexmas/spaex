@@ -27,7 +27,7 @@ from spaex.paths import (
     composed_constitution_path,
     local_dir,
 )
-from spaex.report.staleness import check_constitution_staleness
+from spaex.report.staleness import constitution_state
 
 InstallState = Literal["installed", "pinned_not_installed", "installed_not_pinned"]
 Scope = Literal["project", "local"]
@@ -83,6 +83,9 @@ class ConstitutionSummary:
     contributing_molecules: tuple[str, ...]
     project_local_fragment_ids: tuple[str, ...]
     stale: bool
+    unanalyzed_fragments: tuple[str, ...] = ()
+    open_contradiction_count: int = 0
+    open_duplicate_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -182,6 +185,7 @@ def build_constitution_summary(
     except DecisionsStoreError:
         decision_count = 0
 
+    state = constitution_state(repo_root)
     return ConstitutionSummary(
         exists=constitution_exists,
         fragment_count=sum(fragments_by_molecule.values()),
@@ -190,7 +194,10 @@ def build_constitution_summary(
         excluded_passage_count=excluded_passage_count,
         contributing_molecules=tuple(contributing_molecules),
         project_local_fragment_ids=tuple(project_local_ids),
-        stale=check_constitution_staleness(repo_root),
+        stale=state.stale,
+        unanalyzed_fragments=state.unanalyzed_fragments,
+        open_contradiction_count=state.open_contradiction_count,
+        open_duplicate_count=state.open_duplicate_count,
     )
 
 

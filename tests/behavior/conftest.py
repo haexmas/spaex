@@ -1,13 +1,14 @@
-"""Shared fixtures for the behavior tests (Spec 030).
+"""Shared fixtures for the behavior tests (Spec 030, analysis moved by Spec 032).
 
-Integration tests drive `spaex install` through `install_cli.run`, which cannot
-take `InvokeOptions`, so the model and the operator are replaced where
-`orchestrate.run` looks them up:
+Integration tests drive the commands through their `run` functions, which
+cannot take `InvokeOptions`, so the model and the operator are replaced where
+the analysis looks them up:
 
-- `stub_check` replaces `check_fragments` (the one model call). It counts calls
-  and returns the findings the test queued.
-- `operator` replaces the interactive prompt. It records every finding it is
-  asked about and answers from a queue (or a default).
+- `stub_check` replaces `check_fragments` (the one model call) in
+  `behavior.analysis`. It counts calls and returns the findings the test queued.
+- `operator` replaces the interactive prompt of `spaex analyze`. It records
+  every finding it is asked about and answers from a queue (or a default).
+  A test that calls `analysis.analyze` directly passes it as `operator_decision`.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from spaex.behavior import orchestrate as behavior_orchestrate
+from spaex.behavior import analysis as behavior_analysis
 from spaex.behavior.composer.check import Finding
 from spaex.behavior.composer.invoke import InvokeOptions
 from spaex.behavior.decisions import Choice
@@ -36,6 +37,8 @@ class StubCheck:
     factory: Callable[[Sequence[BehaviorFragment]], Sequence[Finding]] | None = None
     calls: int = 0
     seen: list[tuple[str, ...]] = field(default_factory=list)
+    #: What each call was told is new or changed.
+    changed: list[tuple[str, ...]] = field(default_factory=list)
 
     def __call__(
         self,
@@ -43,10 +46,12 @@ class StubCheck:
         *,
         repo_root: Path,
         options: InvokeOptions | None = None,
+        changed: frozenset[str] | None = None,
         **_ignored: object,
     ) -> tuple[Finding, ...]:
         self.calls += 1
         self.seen.append(tuple(sorted(f.scoped_id for f in fragments)))
+        self.changed.append(tuple(sorted(changed or ())))
         if self.factory is not None:
             return tuple(self.factory(fragments))
         return tuple(self.findings)
@@ -75,15 +80,39 @@ class Operator:
 @pytest.fixture
 def stub_check(monkeypatch: pytest.MonkeyPatch) -> StubCheck:
     stub = StubCheck()
-    monkeypatch.setattr(behavior_orchestrate, "check_fragments", stub)
+    monkeypatch.setattr(behavior_analysis, "check_fragments", stub)
     return stub
 
 
 @pytest.fixture
 def operator(monkeypatch: pytest.MonkeyPatch) -> Operator:
+    from spaex.cli import analyze as analyze_cli
+
     stub = Operator()
-    monkeypatch.setattr(behavior_orchestrate, "default_operator_decision", stub)
+    monkeypatch.setattr(analyze_cli, "_operator", lambda: stub)
     return stub
+
+
+def run_analyze(
+    consumer: Path,
+    state_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    decide: bool = False,
+    analyze_all: bool = False,
+    local: bool = False,
+) -> int:
+    """Drive `spaex analyze` the way the CLI does."""
+    from types import SimpleNamespace
+
+    from spaex.cli import analyze as analyze_cli
+
+    monkeypatch.setenv("SPAEX_STATE", str(state_root))
+    return analyze_cli.run(
+        SimpleNamespace(
+            repo_root=str(consumer), decide=decide, analyze_all=analyze_all, local=local
+        )
+    )
 
 
 def make_finding(

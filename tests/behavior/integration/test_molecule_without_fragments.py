@@ -29,7 +29,7 @@ from spaex.behavior.render import parse
 from spaex.cli import add as add_cli
 from spaex.git.cache import clone_dir
 
-from ..conftest import StubCheck
+from ..conftest import StubCheck, run_analyze
 
 pytestmark = pytest.mark.skipif(
     shutil.which("git") is None, reason="git binary required"
@@ -199,7 +199,8 @@ def test_fragment_less_molecule_does_not_alter_composed_constitution(
     assert [block.scoped_id for block in parse(with_extra_md).blocks] == [
         f"{_MOL_WITH_FRAGMENT}/no-secrets"
     ]
-    assert set(stub_check.seen) == {(f"{_MOL_WITH_FRAGMENT}/no-secrets",)}
+    assert run_analyze(with_extra, state_root, monkeypatch) == 0
+    assert stub_check.seen == [(f"{_MOL_WITH_FRAGMENT}/no-secrets",)]
 
     assert (
         with_extra / ".spaex" / "constitution.d" / _MOL_WITH_FRAGMENT / "no-secrets.md"

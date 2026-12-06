@@ -35,7 +35,7 @@ from spaex.cli import add as add_cli
 from spaex.cli import install as install_cli
 from spaex.git.cache import clone_dir
 
-from ..conftest import StubCheck
+from ..conftest import StubCheck, run_analyze
 
 pytestmark = pytest.mark.skipif(
     shutil.which("git") is None, reason="git binary required"
@@ -199,7 +199,7 @@ def _headers(consumer: Path) -> tuple[str, str]:
     return document.source_hash, document.build_input_hash
 
 
-def test_second_install_skips_the_check_when_state_unchanged(
+def test_an_unchanged_consumer_is_not_analyzed_twice(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_check: StubCheck
 ) -> None:
     _, canonical, head, state_root = _publish_molecule(tmp_path)
@@ -209,12 +209,15 @@ def test_second_install_skips_the_check_when_state_unchanged(
         _run_add(consumer, state_root, monkeypatch, source_url=canonical, revision=head)
         == 0
     )
+    assert stub_check.calls == 0, "an install calls no model"
+    assert run_analyze(consumer, state_root, monkeypatch) == 0
     assert stub_check.calls == 1
     first = (consumer / ".spaex/constitution.md").read_bytes()
 
     assert _run_install(consumer, state_root, monkeypatch) == 0
+    assert run_analyze(consumer, state_root, monkeypatch) == 0
     assert stub_check.calls == 1, (
-        "unchanged fragments and check prompt must skip the check entirely (FR-005)"
+        "unchanged fragments and prompt must not reach the model again (FR-008)"
     )
     assert (consumer / ".spaex/constitution.md").read_bytes() == first
 
@@ -230,6 +233,7 @@ def test_fragment_metadata_change_changes_source_hash_and_modality(
         _run_add(consumer, state_root, monkeypatch, source_url=canonical, revision=head)
         == 0
     )
+    assert run_analyze(consumer, state_root, monkeypatch) == 0
     first = (consumer / ".spaex/constitution.md").read_bytes()
     first_hashes = _headers(consumer)
     assert b'modality="MUST"' in first
@@ -239,7 +243,9 @@ def test_fragment_metadata_change_changes_source_hash_and_modality(
     _bump_consumer_revision(consumer, new_head)
 
     assert _run_install(consumer, state_root, monkeypatch) == 0
-    assert stub_check.calls == 2, "a modality change must re-run the check"
+    assert stub_check.calls == 1, "the install renders the change without the model"
+    assert run_analyze(consumer, state_root, monkeypatch) == 0
+    assert stub_check.calls == 2, "a modality change is analyzed"
     second = (consumer / ".spaex/constitution.md").read_bytes()
     second_hashes = _headers(consumer)
     assert second_hashes[0] != first_hashes[0], (
@@ -255,7 +261,7 @@ def test_fragment_metadata_change_changes_source_hash_and_modality(
     assert block.body == _BODY
 
 
-def test_check_prompt_change_reruns_the_check_but_not_the_text(
+def test_a_prompt_change_is_analyzed_again_but_changes_no_text(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_check: StubCheck
 ) -> None:
     _, canonical, head, state_root = _publish_molecule(tmp_path)
@@ -265,6 +271,7 @@ def test_check_prompt_change_reruns_the_check_but_not_the_text(
         _run_add(consumer, state_root, monkeypatch, source_url=canonical, revision=head)
         == 0
     )
+    assert run_analyze(consumer, state_root, monkeypatch) == 0
     assert stub_check.calls == 1
     first = (consumer / ".spaex/constitution.md").read_bytes()
     first_hashes = _headers(consumer)
@@ -274,18 +281,20 @@ def test_check_prompt_change_reruns_the_check_but_not_the_text(
     )
 
     assert _run_install(consumer, state_root, monkeypatch) == 0
-    assert stub_check.calls == 2, "an effective check prompt change must re-run the check"
+    assert run_analyze(consumer, state_root, monkeypatch) == 0
+    assert stub_check.calls == 2, "a changed prompt makes every fragment unanalyzed"
     assert (consumer / ".spaex/constitution.md").read_bytes() == first, (
         "the check prompt must not influence the composed text (FR-003)"
     )
     assert _headers(consumer) == first_hashes
 
-    # And the new check state is recorded, so the next install skips again.
+    # And the new analysis state is recorded, so the next analysis has nothing to do.
     assert _run_install(consumer, state_root, monkeypatch) == 0
+    assert run_analyze(consumer, state_root, monkeypatch) == 0
     assert stub_check.calls == 2
 
 
-def test_body_change_reruns_the_check_exactly_once(
+def test_a_body_change_is_analyzed_exactly_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_check: StubCheck
 ) -> None:
     working, canonical, head, state_root = _publish_molecule(tmp_path)
@@ -295,6 +304,7 @@ def test_body_change_reruns_the_check_exactly_once(
         _run_add(consumer, state_root, monkeypatch, source_url=canonical, revision=head)
         == 0
     )
+    assert run_analyze(consumer, state_root, monkeypatch) == 0
     assert stub_check.calls == 1
 
     new_body = _BODY + "**MUST** also record every ledger call.\n"
@@ -308,11 +318,13 @@ def test_body_change_reruns_the_check_exactly_once(
     _bump_consumer_revision(consumer, new_head)
 
     assert _run_install(consumer, state_root, monkeypatch) == 0
-    assert stub_check.calls == 2
     block = parse((consumer / ".spaex/constitution.md").read_text(encoding="utf-8")).blocks[0]
     assert block.body == new_body
+    assert run_analyze(consumer, state_root, monkeypatch) == 0
+    assert stub_check.calls == 2
 
     assert _run_install(consumer, state_root, monkeypatch) == 0
+    assert run_analyze(consumer, state_root, monkeypatch) == 0
     assert stub_check.calls == 2
 
 

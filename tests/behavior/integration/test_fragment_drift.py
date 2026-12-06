@@ -27,7 +27,7 @@ from spaex.behavior.render import RenderError, parse, verify
 from spaex.behavior.state import assess, diagnose
 from spaex.cli import install as install_cli
 
-from ..conftest import StubCheck
+from ..conftest import StubCheck, run_analyze
 
 _FRAGMENT_HEADER = (
     "---\n"
@@ -91,13 +91,15 @@ def test_fragment_edited_on_disk_without_install_is_detected(
     state_root = tmp_path / "state"
 
     assert _run_install(consumer, state_root, monkeypatch) == 0
+    assert run_analyze(consumer, state_root, monkeypatch) == 0
     assert stub_check.calls == 1
     first = (consumer / ".spaex/constitution.md").read_bytes()
     first_document = parse(first.decode())
     assert b"past 30 days" in first
 
     assert _run_install(consumer, state_root, monkeypatch) == 0
-    assert stub_check.calls == 1, "an unchanged local fragment must skip the check"
+    assert run_analyze(consumer, state_root, monkeypatch) == 0
+    assert stub_check.calls == 1, "an unchanged local fragment is not analyzed again"
 
     # Drift: the fragment's source file is edited directly on disk. No spaex
     # command touches `.spaex/constitution.md` or the check in between.
@@ -105,9 +107,10 @@ def test_fragment_edited_on_disk_without_install_is_detected(
     fragment_path.write_text(_fragment_text(retention_days=7))
 
     assert _run_install(consumer, state_root, monkeypatch) == 0
+    assert run_analyze(consumer, state_root, monkeypatch) == 0
     assert stub_check.calls == 2, (
-        "fragment drift on disk must change the fragment fingerprint and force a "
-        "new check (FR-005, User Story 6 acceptance scenario 3)"
+        "fragment drift on disk must change the fragment's hash, so it is analyzed "
+        "again (User Story 6 acceptance scenario 3)"
     )
     second = (consumer / ".spaex/constitution.md").read_bytes()
     second_document = parse(second.decode())
@@ -128,6 +131,7 @@ def test_stale_composed_file_is_detected_by_verify_and_diagnose(
     """A composed file that no longer matches its fragments fails `verify` and `diagnose`."""
     consumer = _make_consumer(tmp_path)
     assert _run_install(consumer, tmp_path / "state", monkeypatch) == 0
+    assert run_analyze(consumer, tmp_path / "state", monkeypatch) == 0
 
     spaex_md = consumer / ".spaex/constitution.md"
     current = spaex_md.read_text(encoding="utf-8")
@@ -148,4 +152,4 @@ def test_stale_composed_file_is_detected_by_verify_and_diagnose(
     with pytest.raises(RenderError, match="body differs"):
         verify(new_fragments, [], current)
     assert diagnose(new_assessment, current) == "out-of-date"
-    assert new_assessment.check_needed, "the new text must also need a new check"
+    assert new_assessment.unanalyzed, "the new text must also count as not analyzed"

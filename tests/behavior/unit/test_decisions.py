@@ -42,6 +42,7 @@ def _decision(first: str, second: str, kept: int = 0) -> Decision:
 
 def test_roundtrip_is_stable(tmp_path: Path) -> None:
     store = DecisionStore(
+        schema_version=1,
         checked=Checked(source_hash="a" * 64, prompt_hash="b" * 64),
         decisions={d.key: d for d in (_decision("x", "y"), _decision("p", "q", kept=1))},
     )

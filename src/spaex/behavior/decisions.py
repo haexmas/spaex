@@ -1,9 +1,13 @@
 """Persisted operator decisions about findings (Spec 030, research R5 and R8).
 
-`.spaex/decisions.json` holds the operator's answer to every finding of the
-check, bound to the exact text of the passages it concerns, and the state of
-the last completed check. The composed constitution is a pure function of the
-fragments and the valid decisions.
+`.spaex/decisions.json` holds the operator's answers about findings, bound to
+the exact text of the passages they concern. The composed constitution is a
+pure function of the fragments and the valid decisions.
+
+Schema version 2 (Spec 032) also holds what was analyzed, per fragment, and the
+findings that were reported and not decided. Schema version 1 held one hash
+over all fragments (`checked`) instead; it is still read, and written back as
+version 1 by everything except `spaex analyze`.
 """
 
 from __future__ import annotations
@@ -20,7 +24,8 @@ from typing import Any, Literal
 from spaex.behavior.fragment import BehaviorFragment
 from spaex.behavior.passages import PassageError, fragment_index, locate, validate_range
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+LEGACY_SCHEMA_VERSION = 1
 DECISIONS_FILENAME = "decisions.json"
 FORMAT_VERSION = "2"
 
@@ -132,17 +137,60 @@ class Decision:
 
 @dataclass(frozen=True)
 class Checked:
-    """Fragment fingerprint and effective check prompt of the last completed check."""
+    """Schema 1: fingerprint of all fragments and prompt of the last completed check."""
 
     source_hash: str
     prompt_hash: str
 
 
 @dataclass(frozen=True)
+class AnalysisState:
+    """Schema 2: the analysis prompt and, per analyzed fragment, the hash of its text."""
+
+    prompt_hash: str
+    fragments: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class OpenFinding:
+    """A finding of the last analysis that the operator has not decided."""
+
+    kind: str
+    summary: str
+    passages: tuple[PassageRef, ...]
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "summary": self.summary,
+            "passages": [p.as_json() for p in self.passages],
+        }
+
+    @staticmethod
+    def from_json(obj: Mapping[str, Any]) -> OpenFinding:
+        try:
+            raw_passages = obj["passages"]
+            if not isinstance(raw_passages, list) or any(
+                not isinstance(passage, Mapping) for passage in raw_passages
+            ):
+                raise DecisionsStoreError("open finding: passages must be a list of objects")
+            return OpenFinding(
+                kind=str(obj["kind"]),
+                summary=str(obj["summary"]),
+                passages=tuple(PassageRef.from_json(p) for p in raw_passages),
+            )
+        except KeyError as exc:
+            raise DecisionsStoreError(f"open finding missing field {exc}") from exc
+
+
+@dataclass(frozen=True)
 class DecisionStore:
     """Whole `decisions.json` in memory."""
 
+    schema_version: int = SCHEMA_VERSION
     checked: Checked | None = None
+    analysis: AnalysisState | None = None
+    open: tuple[OpenFinding, ...] = ()
     decisions: Mapping[str, Decision] = field(default_factory=dict)
 
     def with_decision(self, decision: Decision) -> DecisionStore:
@@ -154,12 +202,23 @@ class DecisionStore:
         return replace(self, checked=checked)
 
     def as_json(self) -> dict[str, Any]:
-        payload: dict[str, Any] = {"schema_version": SCHEMA_VERSION}
-        if self.checked is not None:
-            payload["checked"] = {
-                "source_hash": self.checked.source_hash,
-                "prompt_hash": self.checked.prompt_hash,
-            }
+        payload: dict[str, Any] = {"schema_version": self.schema_version}
+        if self.schema_version == LEGACY_SCHEMA_VERSION:
+            if self.checked is not None:
+                payload["checked"] = {
+                    "source_hash": self.checked.source_hash,
+                    "prompt_hash": self.checked.prompt_hash,
+                }
+        else:
+            if self.analysis is not None:
+                payload["analysis"] = {
+                    "prompt_hash": self.analysis.prompt_hash,
+                    "fragments": {
+                        key: self.analysis.fragments[key]
+                        for key in sorted(self.analysis.fragments)
+                    },
+                }
+            payload["open"] = [finding.as_json() for finding in self.open]
         payload["decisions"] = {
             key: self.decisions[key].as_json() for key in sorted(self.decisions)
         }
@@ -167,7 +226,7 @@ class DecisionStore:
 
 
 def load(path: Path) -> DecisionStore:
-    """Read `decisions.json`; empty when absent."""
+    """Read `decisions.json` in either schema version; empty when absent."""
     if not path.exists():
         return DecisionStore()
     try:
@@ -178,9 +237,10 @@ def load(path: Path) -> DecisionStore:
         ) from exc
     if not isinstance(data, dict):
         raise DecisionsStoreError(f"{path} top-level must be an object")
-    if data.get("schema_version") != SCHEMA_VERSION:
+    schema_version = data.get("schema_version")
+    if schema_version not in (LEGACY_SCHEMA_VERSION, SCHEMA_VERSION):
         raise DecisionsStoreError(
-            f"{path} schema_version {data.get('schema_version')!r} is not supported "
+            f"{path} schema_version {schema_version!r} is not supported "
             f"(current: {SCHEMA_VERSION})"
         )
     checked_raw = data.get("checked")
@@ -203,7 +263,33 @@ def load(path: Path) -> DecisionStore:
         if not isinstance(obj, dict):
             raise DecisionsStoreError(f"decision {key!r} must be an object")
         decisions[str(key)] = Decision.from_json(str(key), obj)
-    return DecisionStore(checked=checked, decisions=decisions)
+    return DecisionStore(
+        schema_version=schema_version,
+        checked=checked,
+        analysis=_load_analysis(path, data.get("analysis")),
+        open=_load_open(path, data.get("open", [])),
+        decisions=decisions,
+    )
+
+
+def _load_analysis(path: Path, raw: object) -> AnalysisState | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or not isinstance(raw.get("fragments", {}), dict):
+        raise DecisionsStoreError(f"{path} 'analysis' must be an object with 'fragments'")
+    try:
+        return AnalysisState(
+            prompt_hash=str(raw["prompt_hash"]),
+            fragments={str(key): str(value) for key, value in raw.get("fragments", {}).items()},
+        )
+    except KeyError as exc:
+        raise DecisionsStoreError(f"{path} 'analysis' missing field {exc}") from exc
+
+
+def _load_open(path: Path, raw: object) -> tuple[OpenFinding, ...]:
+    if not isinstance(raw, list) or any(not isinstance(item, dict) for item in raw):
+        raise DecisionsStoreError(f"{path} 'open' must be a list of objects")
+    return tuple(OpenFinding.from_json(item) for item in raw)
 
 
 def save(path: Path, store: DecisionStore) -> None:
@@ -223,27 +309,36 @@ def valid_decisions(
     valid; the finding is asked again if the check still reports it.
     """
     index = fragment_index(fragments)
-    valid: list[Decision] = []
-    for key in sorted(store.decisions):
-        decision = store.decisions[key]
-        retained = True
-        for ref in decision.passages:
-            fragment = index.get(ref.scoped_id)
-            if fragment is None:
-                retained = False
-                break
-            span = locate(fragment, ref.text)
-            if span is None:
-                retained = False
-                break
-            try:
-                validate_range(fragment, *span)
-            except PassageError:
-                retained = False
-                break
-        if retained:
-            valid.append(decision)
-    return tuple(valid)
+    return tuple(
+        store.decisions[key]
+        for key in sorted(store.decisions)
+        if _passages_exist(store.decisions[key].passages, index)
+    )
+
+
+def valid_open_findings(
+    store: DecisionStore, fragments: Sequence[BehaviorFragment]
+) -> tuple[OpenFinding, ...]:
+    """Open findings whose passages all still occur exactly once in their fragments."""
+    index = fragment_index(fragments)
+    return tuple(finding for finding in store.open if _passages_exist(finding.passages, index))
+
+
+def _passages_exist(
+    passages: Sequence[PassageRef], index: Mapping[str, BehaviorFragment]
+) -> bool:
+    for ref in passages:
+        fragment = index.get(ref.scoped_id)
+        if fragment is None:
+            return False
+        span = locate(fragment, ref.text)
+        if span is None:
+            return False
+        try:
+            validate_range(fragment, *span)
+        except PassageError:
+            return False
+    return True
 
 
 def utc_timestamp() -> str:
@@ -271,16 +366,20 @@ def build_input_hash(decisions: Sequence[Decision]) -> str:
 __all__ = [
     "DECISIONS_FILENAME",
     "FORMAT_VERSION",
+    "LEGACY_SCHEMA_VERSION",
     "SCHEMA_VERSION",
+    "AnalysisState",
     "Checked",
     "Choice",
     "Decision",
     "DecisionStore",
     "DecisionsStoreError",
+    "OpenFinding",
     "PassageRef",
     "build_input_hash",
     "load",
     "save",
     "utc_timestamp",
     "valid_decisions",
+    "valid_open_findings",
 ]
