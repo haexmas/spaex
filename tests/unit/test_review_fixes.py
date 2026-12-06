@@ -107,9 +107,9 @@ def test_install_allows_multiple_paths_from_one_molecule(
         lambda manifest, state_root: (contributions, []),
     )
     monkeypatch.setattr(
-        install_cli, "_is_no_op", lambda *args, **kwargs: False
+        install_cli, "is_no_op", lambda *args, **kwargs: False
     )
-    monkeypatch.setattr(install_cli, "_live_generation_id", lambda root: "generation")
+    monkeypatch.setattr(install_cli, "live_generation_id", lambda root: "generation")
     monkeypatch.setattr(
         install_cli,
         "publish_constitution",
@@ -161,6 +161,7 @@ def test_install_runs_hook_only_alongside_constitution_molecule(
     ]
     from contextlib import nullcontext
 
+    from spaex.install import hook_runner
     from spaex.install.hook_runner import HookOutcome, HookOutcomeKind
 
     invoked: list[str] = []
@@ -180,6 +181,7 @@ def test_install_runs_hook_only_alongside_constitution_molecule(
         state_root=None,
         hook_status=None,
         hook_only_records=(),
+        speckit_records=None,
         preserved_files=(),
         extra_spaex_files=(),
         delivered_files=(),
@@ -192,6 +194,7 @@ def test_install_runs_hook_only_alongside_constitution_molecule(
             repo_root,
             state_root,
             hook_status,
+            speckit_records,
             preserved_files,
             extra_spaex_files,
             delivered_files,
@@ -205,11 +208,11 @@ def test_install_runs_hook_only_alongside_constitution_molecule(
         "resolve_install_inputs",
         lambda manifest, state_root: (contributions, resolved),
     )
-    monkeypatch.setattr(install_cli, "run_install_hook", fake_run_install_hook)
+    monkeypatch.setattr(hook_runner, "run_install_hook", fake_run_install_hook)
     monkeypatch.setattr(
-        install_cli, "_is_no_op", lambda *args, **kwargs: False
+        install_cli, "is_no_op", lambda *args, **kwargs: False
     )
-    monkeypatch.setattr(install_cli, "_live_generation_id", lambda root: "generation")
+    monkeypatch.setattr(install_cli, "live_generation_id", lambda root: "generation")
     monkeypatch.setattr(install_cli, "stage_constitution", lambda *a, **kw: nullcontext())
     monkeypatch.setattr(install_cli, "publish_constitution", capture_publish)
 
@@ -286,11 +289,11 @@ def test_install_stages_same_body_when_constitution_revision_changes(
     )
     monkeypatch.setattr(
         install_cli,
-        "_run_hooks",
+        "run_hooks",
         lambda *args, **kwargs: {source.id: "ok"},
     )
-    monkeypatch.setattr(install_cli, "_is_no_op", lambda *args, **kwargs: False)
-    monkeypatch.setattr(install_cli, "_live_generation_id", lambda root: "generation")
+    monkeypatch.setattr(install_cli, "is_no_op", lambda *args, **kwargs: False)
+    monkeypatch.setattr(install_cli, "live_generation_id", lambda root: "generation")
     monkeypatch.setattr(
         install_cli,
         "stage_constitution",

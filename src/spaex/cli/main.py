@@ -299,9 +299,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
                 return behavior_commands.run_constitution_build(args)
             if args.constitution_command == "trace":
-                from spaex.cli import behavior_commands
+                from spaex.cli import constitution_trace
 
-                return behavior_commands.run_constitution_trace(args)
+                return constitution_trace.run_constitution_trace(args)
         if args.command == "install":
             if getattr(args, "global_mode", False):
                 from spaex.cli import behavior_commands

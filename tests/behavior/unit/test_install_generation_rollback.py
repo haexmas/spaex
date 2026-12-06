@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from spaex.behavior.composer.invoke import COMPOSER_LOG_ENV
-from spaex.cli import install
+from spaex.install import preserve
 
 
 def test_behavior_failure_restores_previous_generation(tmp_path: Path) -> None:
@@ -25,7 +25,7 @@ def test_behavior_failure_restores_previous_generation(tmp_path: Path) -> None:
         )
     ]
 
-    behavior_transaction = install._preserve_generation_for_behavior(repo, resolved)
+    behavior_transaction = preserve.preserve_generation_for_behavior(repo, resolved)
     with pytest.raises(RuntimeError, match="composer failed"), behavior_transaction:
         (live / "install.lock").write_text("new generation", encoding="utf-8")
         raise RuntimeError("composer failed")
@@ -53,7 +53,7 @@ def test_behavior_failure_preserves_composer_log(tmp_path: Path) -> None:
         )
     ]
 
-    behavior_transaction = install._preserve_generation_for_behavior(repo, resolved)
+    behavior_transaction = preserve.preserve_generation_for_behavior(repo, resolved)
     with pytest.raises(RuntimeError, match="composer failed"), behavior_transaction:
         (live / "install.lock").write_text("new generation", encoding="utf-8")
         (live / "composer.log").write_text("raw response, no sentinel", encoding="utf-8")
@@ -83,7 +83,7 @@ def test_behavior_failure_preserves_configured_composer_log(
         )
     ]
 
-    behavior_transaction = install._preserve_generation_for_behavior(repo, resolved)
+    behavior_transaction = preserve.preserve_generation_for_behavior(repo, resolved)
     with pytest.raises(RuntimeError, match="composer failed"), behavior_transaction:
         (live / "install.lock").write_text("new generation", encoding="utf-8")
         configured_log.write_text("raw response, no sentinel", encoding="utf-8")
@@ -108,7 +108,7 @@ def test_behavior_rollback_survives_invalid_composer_log_path(tmp_path: Path) ->
         )
     ]
 
-    behavior_transaction = install._preserve_generation_for_behavior(repo, resolved)
+    behavior_transaction = preserve.preserve_generation_for_behavior(repo, resolved)
     with pytest.raises(RuntimeError, match="composer failed"), behavior_transaction:
         (live / "install.lock").write_text("new generation", encoding="utf-8")
         raise RuntimeError("composer failed")
