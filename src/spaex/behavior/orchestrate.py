@@ -231,6 +231,26 @@ def unanalyzed_hint(outcome: BehaviorOutcome, *, local: bool = False) -> str:
     return f"{outcome.unanalyzed_count} fragment(s) not analyzed; run `{command}`\n"
 
 
+def outcome_report(outcome: BehaviorOutcome) -> str:
+    """What install and `constitution build` print about the project document.
+
+    ``""`` when nothing was published or removed.
+    """
+    if outcome.published and outcome.unanalyzed_count:
+        return (
+            f"composed .spaex/constitution.md ({outcome.fragment_count} fragment(s), "
+            f"{outcome.decision_count} decision(s))\n" + unanalyzed_hint(outcome)
+        )
+    if outcome.published:
+        return (
+            f"reused .spaex/constitution.md ({outcome.fragment_count} fragment(s), "
+            "fragments and decisions unchanged, no check needed)\n"
+        )
+    if outcome.removed_constitution:
+        return "removed .spaex/constitution.md (no active fragments)\n"
+    return ""
+
+
 def _publish_empty_artifacts(
     *, repo_root: Path, spaex_dir: Path, staging: Path, target: Path, prev: Path
 ) -> bool:
@@ -401,6 +421,7 @@ __all__ = [
     "STAGING_DIRNAME",
     "PrecheckOutcome",
     "current_assessment",
+    "outcome_report",
     "run",
     "unanalyzed_hint",
 ]
