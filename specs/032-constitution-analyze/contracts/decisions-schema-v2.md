@@ -44,6 +44,7 @@
 ## Reading and writing
 
 - Both schema versions are read. A file with any other version is refused as today.
+- A missing file is an empty store in schema 2: a store that does not exist yet has nothing to migrate, and `spaex migrate decisions` says so.
 - `spaex install`, `add`, `remove` and `spaex constitution build` write the version they read. They change only `decisions` (dropping entries whose passages no longer exist) and, in schema 2, `analysis.fragments` and `open` in the same way.
 - `spaex migrate decisions` prepares a schema-2 `.migrated` sidecar and preserves `checked` during migration. `spaex analyze` requires the reviewed schema-2 file and then writes per-fragment analysis. New decisions use exact pair-key matching; older schema-2 decisions without `match_mode` retain legacy overlap matching.
 - A schema 1 file read by this version: `checked` equal to the current fragments and prompt means every fragment is analyzed; anything else means none is.

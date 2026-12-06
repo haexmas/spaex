@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from spaex.behavior.decisions import (
-    LEGACY_SCHEMA_VERSION,
+    SCHEMA_VERSION,
     Checked,
     Choice,
     Decision,
@@ -56,9 +56,7 @@ def test_roundtrip_is_stable(tmp_path: Path) -> None:
 
 
 def test_load_absent_is_empty_and_broken_is_an_error(tmp_path: Path) -> None:
-    assert load(tmp_path / "none.json") == DecisionStore(
-        schema_version=LEGACY_SCHEMA_VERSION
-    )
+    assert load(tmp_path / "none.json") == DecisionStore(schema_version=SCHEMA_VERSION)
     (tmp_path / "bad.json").write_text("{nope")
     with pytest.raises(DecisionsStoreError):
         load(tmp_path / "bad.json")

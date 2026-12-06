@@ -443,3 +443,37 @@ def test_the_decision_file_records_what_was_asked_and_answered(
     assert all(len(p["text_hash"]) == 64 for p in decision["passages"])
     assert decision["choice"] == {"kind": "keep", "kept": 0}
     assert decision["asked_at"] and decision["answered_at"]
+
+
+
+def test_a_new_consumer_starts_on_the_current_schema(
+    scene: SimpleNamespace, stub_check: StubCheck, operator: Operator, monkeypatch
+) -> None:
+    """The store an install creates needs no migration before the first analysis."""
+    assert scene.add(_TABS) == 0
+    assert scene.decisions()["schema_version"] == 2
+
+    monkeypatch.setenv("SPAEX_STATE", str(scene.state_root))
+    args = SimpleNamespace(
+        repo_root=str(scene.consumer), decide=False, analyze_all=False, local=False
+    )
+    assert analyze_cli.run(args) == 0
+
+
+def test_migration_has_nothing_to_do_without_a_decisions_store(
+    scene: SimpleNamespace, monkeypatch, capsys
+) -> None:
+    from spaex.cli import migrate as migrate_cli
+
+    assert scene.add(_TABS) == 0
+    store = scene.consumer / ".spaex/decisions.json"
+    store.unlink()
+    monkeypatch.setenv("SPAEX_STATE", str(scene.state_root))
+    for check in (True, False):
+        args = SimpleNamespace(
+            repo_root=str(scene.consumer), local=False, dry_run=False, check=check
+        )
+        assert migrate_cli.run(args) == 0
+    assert "nothing to migrate" in capsys.readouterr().out
+    assert not store.exists()
+    assert not store.with_name("decisions.json.migrated").exists()

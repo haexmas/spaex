@@ -235,9 +235,13 @@ class DecisionStore:
 
 
 def load(path: Path) -> DecisionStore:
-    """Read `decisions.json` in either schema version; empty when absent."""
+    """Read `decisions.json` in either schema version.
+
+    Absent, the store is empty and in the current schema: a store that does not
+    exist yet has nothing to migrate.
+    """
     if not path.exists():
-        return DecisionStore(schema_version=LEGACY_SCHEMA_VERSION)
+        return DecisionStore(schema_version=SCHEMA_VERSION)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
