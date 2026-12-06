@@ -19,11 +19,11 @@ import sys
 from pathlib import Path
 
 from spaex.constitution.resolve import ResolvedMolecule
-from spaex.integrations.speckit import (
-    _clear_stale_registrations,
-    _detect_drift,
-    _Drift,
-    prepare_install,
+from spaex.integrations.speckit import prepare_install
+from spaex.integrations.speckit_drift import (
+    Drift,
+    clear_stale_registrations,
+    detect_drift,
 )
 from spaex.model.install_lock import InstallLock, MoleculeEntry, SpeckitLockRecord
 from spaex.model.molecule_manifest import MoleculeManifest
@@ -94,41 +94,41 @@ raise SystemExit(2)
     return sys.executable, str(executable)
 
 
-def test_detect_drifted_keys_flags_key_absent_from_manifests(tmp_path: Path) -> None:
+def testdetect_drifted_keys_flags_key_absent_from_manifests(tmp_path: Path) -> None:
     """Treat an installed key omitted from the CLI manifest map as drifted."""
     payload = json.dumps({"manifests": {"claude": {"readable": True, "missing_files": []}}})
     executable = _status_only_cli(tmp_path, response=payload)
-    drift = _detect_drift(("claude", "codex"), repo_root=tmp_path, executable=executable)
-    assert drift == _Drift(reinstall=frozenset({"codex"}))
+    drift = detect_drift(("claude", "codex"), repo_root=tmp_path, executable=executable)
+    assert drift == Drift(reinstall=frozenset({"codex"}))
 
 
-def test_detect_drifted_keys_flags_missing_files(tmp_path: Path) -> None:
+def testdetect_drifted_keys_flags_missing_files(tmp_path: Path) -> None:
     """Refresh an integration whose readable manifest lists missing files."""
     payload = json.dumps(
         {"manifests": {"codex": {"readable": True, "missing_files": [".agents/skills/x.md"]}}}
     )
     executable = _status_only_cli(tmp_path, response=payload)
-    drift = _detect_drift(("codex",), repo_root=tmp_path, executable=executable)
-    assert drift == _Drift(refresh=frozenset({"codex"}))
+    drift = detect_drift(("codex",), repo_root=tmp_path, executable=executable)
+    assert drift == Drift(refresh=frozenset({"codex"}))
 
 
-def test_detect_drifted_keys_flags_unreadable_manifest(tmp_path: Path) -> None:
+def testdetect_drifted_keys_flags_unreadable_manifest(tmp_path: Path) -> None:
     """Reinstall an integration whose manifest is unreadable."""
     payload = json.dumps({"manifests": {"codex": {"readable": False, "missing_files": []}}})
     executable = _status_only_cli(tmp_path, response=payload)
-    drift = _detect_drift(("codex",), repo_root=tmp_path, executable=executable)
-    assert drift == _Drift(reinstall=frozenset({"codex"}))
+    drift = detect_drift(("codex",), repo_root=tmp_path, executable=executable)
+    assert drift == Drift(reinstall=frozenset({"codex"}))
 
 
-def test_detect_drifted_keys_trusts_a_healthy_manifest(tmp_path: Path) -> None:
+def testdetect_drifted_keys_trusts_a_healthy_manifest(tmp_path: Path) -> None:
     """Keep an integration whose manifest and managed files are healthy."""
     payload = json.dumps({"manifests": {"codex": {"readable": True, "missing_files": []}}})
     executable = _status_only_cli(tmp_path, response=payload)
-    drift = _detect_drift(("codex",), repo_root=tmp_path, executable=executable)
-    assert drift == _Drift()
+    drift = detect_drift(("codex",), repo_root=tmp_path, executable=executable)
+    assert drift == Drift()
 
 
-def test_detect_drifted_keys_reads_error_status_with_nonzero_exit(tmp_path: Path) -> None:
+def testdetect_drifted_keys_reads_error_status_with_nonzero_exit(tmp_path: Path) -> None:
     """Flag missing files that specify-cli reports with a failing exit code."""
     payload = json.dumps(
         {
@@ -138,32 +138,32 @@ def test_detect_drifted_keys_reads_error_status_with_nonzero_exit(tmp_path: Path
         }
     )
     executable = _status_only_cli(tmp_path, response=payload, exit_code=1)
-    drift = _detect_drift(("claude",), repo_root=tmp_path, executable=executable)
-    assert drift == _Drift(refresh=frozenset({"claude"}))
+    drift = detect_drift(("claude",), repo_root=tmp_path, executable=executable)
+    assert drift == Drift(refresh=frozenset({"claude"}))
 
 
-def test_detect_drifted_keys_fails_closed_on_cli_error(tmp_path: Path) -> None:
+def testdetect_drifted_keys_fails_closed_on_cli_error(tmp_path: Path) -> None:
     """Report no drift when the official CLI status command fails."""
     executable = _status_only_cli(tmp_path, response="", exit_code=2)
-    drift = _detect_drift(("codex",), repo_root=tmp_path, executable=executable)
-    assert drift == _Drift()
+    drift = detect_drift(("codex",), repo_root=tmp_path, executable=executable)
+    assert drift == Drift()
 
 
-def test_detect_drifted_keys_fails_closed_on_malformed_json(tmp_path: Path) -> None:
+def testdetect_drifted_keys_fails_closed_on_malformed_json(tmp_path: Path) -> None:
     """Report no drift when the official CLI emits malformed status JSON."""
     executable = _status_only_cli(tmp_path, response="not json")
-    drift = _detect_drift(("codex",), repo_root=tmp_path, executable=executable)
-    assert drift == _Drift()
+    drift = detect_drift(("codex",), repo_root=tmp_path, executable=executable)
+    assert drift == Drift()
 
 
-def test_detect_drifted_keys_fails_closed_on_non_object_json(tmp_path: Path) -> None:
+def testdetect_drifted_keys_fails_closed_on_non_object_json(tmp_path: Path) -> None:
     for response in ("null", "[]"):
         executable = _status_only_cli(tmp_path, response=response)
-        drift = _detect_drift(("codex",), repo_root=tmp_path, executable=executable)
-        assert drift == _Drift()
+        drift = detect_drift(("codex",), repo_root=tmp_path, executable=executable)
+        assert drift == Drift()
 
 
-def test_clear_stale_registrations_removes_only_the_drifted_key(tmp_path: Path) -> None:
+def testclear_stale_registrations_removes_only_the_drifted_key(tmp_path: Path) -> None:
     """Remove only drifted keys and preserve unrelated integration state."""
     state = tmp_path / ".specify" / "integration.json"
     state.parent.mkdir(parents=True)
@@ -179,7 +179,7 @@ def test_clear_stale_registrations_removes_only_the_drifted_key(tmp_path: Path) 
             }
         )
     )
-    _clear_stale_registrations(tmp_path, frozenset({"codex"}))
+    clear_stale_registrations(tmp_path, frozenset({"codex"}))
     data = json.loads(state.read_text())
     assert data["installed_integrations"] == ["claude"]
     assert "codex" not in data["integration_settings"]
@@ -187,7 +187,7 @@ def test_clear_stale_registrations_removes_only_the_drifted_key(tmp_path: Path) 
     assert data["default_integration"] == "claude"
 
 
-def test_clear_stale_registrations_unregisters_a_drifted_default(tmp_path: Path) -> None:
+def testclear_stale_registrations_unregisters_a_drifted_default(tmp_path: Path) -> None:
     """Drop the default fields when the default key itself drifted, and report it."""
     state = tmp_path / ".specify" / "integration.json"
     state.parent.mkdir(parents=True)
@@ -201,34 +201,34 @@ def test_clear_stale_registrations_unregisters_a_drifted_default(tmp_path: Path)
             }
         )
     )
-    cleared = _clear_stale_registrations(tmp_path, frozenset({"claude", "codex"}))
+    cleared = clear_stale_registrations(tmp_path, frozenset({"claude", "codex"}))
     data = json.loads(state.read_text())
     assert cleared == "claude"
     assert data == {"installed_integrations": [], "integration_settings": {}}
 
 
-def test_clear_stale_registrations_is_a_noop_without_a_state_file(tmp_path: Path) -> None:
+def testclear_stale_registrations_is_a_noop_without_a_state_file(tmp_path: Path) -> None:
     """Leave the repository untouched when no integration state file exists."""
     # Must not raise even though `.specify/integration.json` doesn't exist.
-    _clear_stale_registrations(tmp_path, frozenset({"codex"}))
+    clear_stale_registrations(tmp_path, frozenset({"codex"}))
     assert not (tmp_path / ".specify").exists()
 
 
-def test_clear_stale_registrations_is_a_noop_on_malformed_state(tmp_path: Path) -> None:
+def testclear_stale_registrations_is_a_noop_on_malformed_state(tmp_path: Path) -> None:
     """Preserve malformed integration state instead of rewriting it."""
     state = tmp_path / ".specify" / "integration.json"
     state.parent.mkdir(parents=True)
     state.write_text("not json")
-    _clear_stale_registrations(tmp_path, frozenset({"codex"}))
+    clear_stale_registrations(tmp_path, frozenset({"codex"}))
     assert state.read_text() == "not json"
 
 
-def test_clear_stale_registrations_is_a_noop_on_non_object_state(tmp_path: Path) -> None:
+def testclear_stale_registrations_is_a_noop_on_non_object_state(tmp_path: Path) -> None:
     state = tmp_path / ".specify" / "integration.json"
     state.parent.mkdir(parents=True)
     for payload in ("null", "[]"):
         state.write_text(payload)
-        _clear_stale_registrations(tmp_path, frozenset({"codex"}))
+        clear_stale_registrations(tmp_path, frozenset({"codex"}))
         assert state.read_text() == payload
 
 
