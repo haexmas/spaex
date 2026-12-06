@@ -6,8 +6,9 @@ pure function of the fragments and the valid decisions.
 
 Schema version 2 (Spec 032) also holds what was analyzed, per fragment, and the
 findings that were reported and not decided. Schema version 1 held one hash
-over all fragments (`checked`) instead; it is still read, and written back as
-version 1 by everything except `spaex analyze`.
+over all fragments (`checked`) instead; it is still read and preserved by
+non-analysis writes. A missing file starts as an empty schema-2 store, while
+`spaex analyze` records per-fragment analysis.
 """
 
 from __future__ import annotations
