@@ -1,5 +1,14 @@
 # Changelog
 
+## [6.0.1](https://github.com/haexmas/spaex/compare/v6.0.0...v6.0.1) (2026-12-06)
+
+
+### Documentation
+
+* **readme:** clarify local scope policy status ([c963cb5](https://github.com/haexmas/spaex/commit/c963cb57e2f31d331dba1dfc6a0e50a99b6ae378))
+* **readme:** describe local scope in a repository whose team does not use spaex ([fad9b21](https://github.com/haexmas/spaex/commit/fad9b21be22352a401403af583a9961f22193aa4))
+* **spec-031:** specify local scope without a project manifest ([627c137](https://github.com/haexmas/spaex/commit/627c137577f7df93e7e9e360b580535fb358e58f))
+
 ## [6.0.0](https://github.com/haexmas/spaex/compare/v5.5.0...v6.0.0) (2026-11-22)
 
 
