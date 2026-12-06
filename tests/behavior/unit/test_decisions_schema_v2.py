@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from spaex.behavior.decisions import (
-    LEGACY_SCHEMA_VERSION,
+    SCHEMA_VERSION,
     AnalysisState,
     Checked,
     DecisionsStoreError,
@@ -38,7 +38,7 @@ def _open(first: str = "use tabs", second: str = "use spaces") -> OpenFinding:
 def test_a_missing_file_is_an_empty_store_in_the_current_schema(tmp_path: Path) -> None:
     store = load(tmp_path / "decisions.json")
 
-    assert store.schema_version == LEGACY_SCHEMA_VERSION
+    assert store.schema_version == SCHEMA_VERSION
     assert store.analysis is None
     assert store.open == ()
 

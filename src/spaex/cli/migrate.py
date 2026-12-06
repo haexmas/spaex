@@ -54,6 +54,9 @@ def run(args: argparse.Namespace) -> int:
     ), ConstitutionWriterLock(paths.mutex, OwnerToken.emit()):
         directory = local_dir(repo_root) if args.local else repo_root / SPAEX_DIR
         path = directory / DECISIONS_FILENAME
+        if not path.exists():
+            sys.stdout.write("no decisions.json; nothing to migrate\n")
+            return 0
         store = load(path)
         if store.schema_version == SCHEMA_VERSION:
             sys.stdout.write("decisions.json is already schema 2\n")
