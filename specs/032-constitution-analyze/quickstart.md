@@ -56,7 +56,7 @@ Expect: duplicates, including one reported again with a third passage after an e
 uv run pytest tests/behavior/unit/test_decisions_schema_v2.py tests/behavior/integration/test_reproducibility.py -q
 ```
 
-Expect: a schema 1 store is read; install writes it back as schema 1 with the constitution byte-identical; `spaex analyze` writes schema 2; a passage excluded under spec 030 stays excluded.
+Expect: a schema 1 store is read; install writes it back as schema 1 with the constitution byte-identical. `spaex migrate decisions` writes a reviewable schema-2 sidecar that preserves the matching checked record. After reviewing and replacing the original with that sidecar, `spaex analyze` writes per-fragment schema-2 state; a passage excluded under spec 030 stays excluded.
 
 ## Whole suite
 

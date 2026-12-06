@@ -239,7 +239,7 @@ def check_fragments(
     so every group and every pair of groups stays within the byte ceiling; each
     group and pair is checked. One runtime is chosen once and used for every
     call (spec 026 FR-011).
-    Findings are merged by key and sorted by first passage.
+    Findings are merged by kind and passage key, then sorted by first passage.
 
     With `changed` (Spec 032) the fragments are marked as changed or not, and a
     group or pair of groups without a changed fragment is not sent at all.
@@ -336,11 +336,11 @@ def check_fragments(
                         prompt_text=prompt_text,
                     )
                 ] = step
-    merged: dict[str, Finding] = {}
+    merged: dict[tuple[str, str], Finding] = {}
     for step in sorted(results):
         found = results[step]
         for finding in found:
-            merged.setdefault(finding.key, finding)
+            merged.setdefault((finding.kind, finding.key), finding)
     return tuple(
         sorted(
             merged.values(),

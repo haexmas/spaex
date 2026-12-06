@@ -22,13 +22,13 @@ Every decision below was made against the code of spec 030 as it stands on `main
 
 **Decision**: The model receives all fragments, each marked as changed or unchanged, with a rule to report only findings that involve a changed fragment. After parsing, spaex drops every finding in which no passage belongs to a changed fragment. For a set larger than the byte ceiling, the existing grouping of `check_fragments` is kept and jobs without a changed fragment are skipped.
 
-**Rationale**: A contradiction between a changed and an unchanged fragment can only be found when the model sees both, so the unchanged ones have to be in the payload. The filter after parsing is what makes FR-007 a guarantee; the prompt rule only saves output.
+**Rationale**: A contradiction between a changed and an unchanged fragment can only be found when the model sees both, so the unchanged ones have to be in the payload. The filter after parsing is the FR-007 guarantee and avoids changing prompt hashes for existing consumers.
 
 **Alternatives considered**: sending only the changed fragments. Rejected: it cannot find a contradiction with an unchanged fragment, which is the case an update is most likely to produce.
 
 ## R4. A passage is a fixed unit
 
-**Decision**: `passages.py` gains a function that splits a fragment body into units: a list item with its continuation and nested lines, a paragraph, a heading line, a fenced code block. A line range reported by the model is widened to the units it touches. New findings and new decisions refer to units only.
+**Decision**: `passages.py` splits a fragment body into units: a list item with indented continuation paragraphs, a paragraph, a heading line, or a fenced code block. A nested list item is a separate unit. A line range reported by the model is widened to the units it touches. New findings and new decisions refer to units only.
 
 **Rationale**: Today a passage is whatever range the model cites, so the same instruction gets a different `text_hash` from run to run. Units are a function of the fragment text alone. `validate_range` already refuses ranges that cut a code fence; units never do.
 
@@ -36,7 +36,7 @@ Every decision below was made against the code of spec 030 as it stands on `main
 
 ## R5. Decisions per pair
 
-**Decision**: A new decision is about exactly two unit passages and is keyed with the existing `finding_key` over those two. A finding with more than two passages is handled as its pairs. A pair is skipped when one of its passages is already excluded by an earlier decision, because an excluded passage is no longer an instruction.
+**Decision**: A new decision is about exactly two unit passages and is keyed with the existing `finding_key` over those two. A finding with more than two passages is handled as its pairs. A pair is skipped when a whole passage is excluded by an earlier decision. A partially excluded unit stays actionable, but the operator cannot choose to keep that unit again.
 
 **Rationale**: FR-010. The skip rule keeps a three-way contradiction consistent: after "keep A" for (A, B), B is excluded and (B, C) is moot. Without it, pairwise answers could ask to keep and exclude the same passage, which `render.excluded_ranges` reports as an error today.
 
@@ -52,7 +52,7 @@ Every decision below was made against the code of spec 030 as it stands on `main
 
 ## R7. Findings that are reported and not decided
 
-**Decision**: The store keeps the undecided findings of the last analysis ("open findings") with their passages. A duplicate stays open without consequence. An open contradiction makes `spaex analyze` and `spaex constitution build --check` fail. An open finding is dropped when one of its passages no longer exists, and is closed by a decision.
+**Decision**: The store keeps the undecided findings of the last analysis ("open findings") with their passages. When a passage is removed, retain the finding's surviving passages if at least one undecided pair remains; drop it only when fewer than two passages survive or every pair is decided or moot. A duplicate stays open without consequence. An open contradiction makes `spaex analyze` and `spaex constitution build --check` fail.
 
 **Rationale**: FR-012 requires status and the check command to show open contradictions without a model call, and FR-004a requires deciding a reported duplicate later; both need the finding to be stored. The store is tracked in git, so open findings are visible in review.
 
@@ -68,11 +68,11 @@ Every decision below was made against the code of spec 030 as it stands on `main
 
 ## R9. The store's format
 
-**Decision**: `decisions.json` moves to `schema_version` 2: `analysis` (prompt hash and per-fragment hashes) replaces `checked`, and `open` is added. `load` reads both versions. Version 1 becomes version 2 only when `spaex analyze` writes the store; an install writes the version it read.
+**Decision**: `decisions.json` moves to `schema_version` 2: `analysis` (prompt hash and per-fragment hashes) replaces `checked`, and `open` is added. `spaex migrate decisions` writes a schema-2 candidate to `.migrated`, prints its deterministic diff, and supports `--dry-run` and `--check`. It preserves the schema-1 `checked` record in the candidate as a migration bridge; once reviewed and installed, `spaex analyze` reads that state and writes per-fragment analysis. Installs preserve the version they read. The prompt version is unchanged so a matching checked record remains analyzed during upgrade.
 
 **Rationale**: Keeps an install free of format changes (FR-014). The change of format happens through a command the operator runs on purpose, and its result is a diff of a tracked file.
 
-**Alternatives considered**: adding the new keys under `schema_version` 1. Rejected: spaex 6.0 would silently drop them on its next write.
+**Alternatives considered**: adding the new keys under `schema_version` 1. Rejected: spaex 6.0 would silently drop them on its next write. Upgrading in `spaex analyze` was rejected because it would bypass the review gate for a versioned store.
 
 **From version 1**: when `checked` matches the current fragments and prompt, every current fragment counts as analyzed. Otherwise none does and the first analysis covers everything; with R6 and FR-004 that asks nothing unless there is a contradiction.
 

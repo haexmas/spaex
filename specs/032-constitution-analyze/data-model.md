@@ -8,7 +8,7 @@ A contiguous block of lines of one fragment body that is one of:
 
 | Kind | Extent |
 | ---- | ------ |
-| list item | the line that starts the item, its continuation lines and everything nested under it |
+| list item | the line that starts the item and its indented continuation paragraphs; nested list items are separate units |
 | paragraph | consecutive non-blank lines that are none of the other kinds |
 | heading | one line |
 | fenced code block | from the opening fence to the closing fence |
@@ -32,11 +32,11 @@ A pair is **decided** when a valid decision covers it:
 - a decision made under this feature with the same pair key, or
 - a decision made under spec 030 that has, for each of the two passages, a passage in the same fragment whose line range intersects it.
 
-A pair is **moot** when one of its passages is excluded by a decision. A moot pair is neither asked nor counted as open.
+A pair is **moot** when a decision excludes a whole passage. A partially excluded passage remains actionable; the operator cannot choose to keep that passage again, but can keep the other passage or keep all. A moot pair is neither asked nor counted as open.
 
 ## Decision
 
-Unchanged in shape (`kind`, `summary`, `passages`, `choice`, `asked_at`, `answered_at`). New decisions always have exactly two passages. Existing decisions with more passages stay as they are.
+Stores `kind`, `summary`, `passages`, `choice`, `asked_at`, and `answered_at`. New decisions have exactly two passages and `match_mode: "exact"`; existing schema-2 decisions without that field retain overlap matching for spec 030 compatibility. Existing decisions with more passages stay as they are.
 
 Validity is unchanged: every passage text still occurs exactly once in its fragment.
 
@@ -54,7 +54,7 @@ Lifecycle:
 ```text
 reported ──► open ──► closed by a decision
                │
-               └────► dropped (one of its passages changed or its fragment was removed)
+               └────► reduced to surviving passages while an undecided pair remains; otherwise dropped
 ```
 
 ## Analysis state
@@ -78,8 +78,8 @@ An analysis that is interrupted while asking keeps the answers given and leaves 
 
 | Schema 1 (spec 030) | Schema 2 |
 | ------------------- | -------- |
-| `checked: {source_hash, prompt_hash}` | `analysis: {prompt_hash, fragments: {<scoped id>: <hash>}}` |
-| `decisions` | `decisions` (unchanged) |
+| `checked: {source_hash, prompt_hash}` | `analysis: {prompt_hash, fragments: {<scoped id>: <hash>}}`; migration may retain `checked` until the first analysis |
+| `decisions` | `decisions` (with optional `match_mode` for pair matching) |
 | | `open: [finding, ...]` |
 
-Reading accepts both. Writing keeps the version that was read, except `spaex analyze`, which writes schema 2. Reading schema 1: when `checked` equals the current fragments and prompt, all current fragments are analyzed; otherwise none is.
+Reading accepts both. `spaex migrate decisions` prepares schema 2 in a reviewable sidecar while preserving `checked`; `spaex analyze` requires the reviewed store and writes per-fragment analysis. Other commands keep the version they read. When `checked` equals the current fragments and prompt, all current fragments are analyzed; otherwise none is. A schema-2 decision without `match_mode` uses legacy passage-overlap matching; new pair decisions use their exact pair key.

@@ -14,7 +14,9 @@ the analysis looks them up:
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
+from contextlib import redirect_stdout
 from dataclasses import dataclass, field
+from io import StringIO
 from pathlib import Path
 
 import pytest
@@ -106,8 +108,22 @@ def run_analyze(
     from types import SimpleNamespace
 
     from spaex.cli import analyze as analyze_cli
+    from spaex.cli import migrate as migrate_cli
+    from spaex.behavior.decisions import DECISIONS_FILENAME, SCHEMA_VERSION, load
+    from spaex.paths import local_dir
 
     monkeypatch.setenv("SPAEX_STATE", str(state_root))
+    decisions_dir = local_dir(consumer) if local else consumer / ".spaex"
+    decisions_path = decisions_dir / DECISIONS_FILENAME
+    if load(decisions_path).schema_version != SCHEMA_VERSION:
+        migrate_args = SimpleNamespace(
+            repo_root=str(consumer), local=local, dry_run=False, check=False
+        )
+        with redirect_stdout(StringIO()):
+            assert migrate_cli.run(migrate_args) == 0
+        decisions_path.with_suffix(decisions_path.suffix + ".migrated").replace(
+            decisions_path
+        )
     return analyze_cli.run(
         SimpleNamespace(
             repo_root=str(consumer), decide=decide, analyze_all=analyze_all, local=local

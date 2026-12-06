@@ -100,6 +100,10 @@ def _build_parser() -> argparse.ArgumentParser:
 
     analyze_cli.add_parser(subparsers)
 
+    from spaex.cli import migrate as migrate_cli
+
+    migrate_cli.add_parser(subparsers)
+
     trace = constitution_sub.add_parser(
         "trace",
         help="print provenance for a composed .spaex/constitution.md clause (Spec 023)",
@@ -314,6 +318,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             from spaex.cli import analyze as analyze_cli
 
             return analyze_cli.run(args)
+        if args.command == "migrate":
+            from spaex.cli import migrate as migrate_cli
+
+            return migrate_cli.run(args)
         if args.command == "status":
             from spaex.cli import status as status_cli
 

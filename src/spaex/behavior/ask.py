@@ -37,14 +37,14 @@ def default_operator_decision(finding: Finding) -> Choice:
             hint=_HINT,
         )
     summary = "\n".join(
-        f"  {line}" for line in _escape_terminal_controls(finding.summary).splitlines()
+        f"  {line}" for line in escape_terminal_controls(finding.summary).splitlines()
     )
     sys.stdout.write(f"\nFinding ({finding.kind}):\n{summary}\n")
     for number, passage in enumerate(finding.passages, start=1):
         sys.stdout.write(
             f"\n  [{number}] {passage.scoped_id}, lines {passage.start}-{passage.end}:\n"
         )
-        for line in _escape_terminal_controls(passage.text).split("\n"):
+        for line in escape_terminal_controls(passage.text).split("\n"):
             sys.stdout.write(f"      {line}\n")
     sys.stdout.write("\n")
     for number in range(1, len(finding.passages) + 1):
@@ -73,7 +73,7 @@ def default_operator_decision(finding: Finding) -> Choice:
         sys.stdout.write("Please answer with a number from the list, or 'a'.\n")
 
 
-def _escape_terminal_controls(text: str) -> str:
+def escape_terminal_controls(text: str) -> str:
     """Make control and non-printable characters visible in terminal output."""
     escaped: list[str] = []
     for char in text:
@@ -91,4 +91,4 @@ def _escape_terminal_controls(text: str) -> str:
     return "".join(escaped)
 
 
-__all__ = ["OperatorDecision", "default_operator_decision"]
+__all__ = ["OperatorDecision", "default_operator_decision", "escape_terminal_controls"]

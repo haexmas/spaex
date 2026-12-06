@@ -12,7 +12,7 @@ from itertools import combinations
 
 from spaex.behavior.decisions import Decision, PassageRef
 from spaex.behavior.fragment import BehaviorFragment
-from spaex.behavior.passages import fragment_index, locate
+from spaex.behavior.passages import finding_key, fragment_index, locate
 from spaex.behavior.render import excluded_ranges
 
 Span = tuple[str, int, int]
@@ -23,10 +23,11 @@ def undecided_pairs(
     *,
     fragments: Sequence[BehaviorFragment],
     decisions: Sequence[Decision],
+    kind: str | None = None,
 ) -> tuple[tuple[PassageRef, PassageRef], ...]:
     """Pairs of `passages` that are neither decided nor moot, in the given order.
 
-    A pair is decided when a valid decision has, for each of its two passages,
+    A pair is decided when a valid same-kind decision has, for each of its two passages,
     a passage in the same fragment that overlaps it; this is how a decision made
     about a narrower line range covers the unit it lies in. A pair is moot when
     one of its passages is excluded, because that passage is no longer an
@@ -45,17 +46,32 @@ def undecided_pairs(
         for gone in ranges
     ]
     decided = [
-        [located for located in map(span, decision.passages) if located is not None]
+        (
+            decision,
+            [located for located in map(span, decision.passages) if located is not None],
+        )
         for decision in decisions
+        if kind is None or decision.kind == kind
     ]
     result: list[tuple[PassageRef, PassageRef]] = []
     for first, second in combinations(passages, 2):
         first_span, second_span = span(first), span(second)
         if first_span is None or second_span is None:
             continue
-        if any(_overlap(first_span, gone) or _overlap(second_span, gone) for gone in excluded):
+        if any(
+            _fully_excluded(first_span, gone) or _fully_excluded(second_span, gone)
+            for gone in excluded
+        ):
             continue
-        if any(_covers(spans, first_span, second_span) for spans in decided):
+        pair_key = finding_key(
+            ((first.scoped_id, first.text_hash), (second.scoped_id, second.text_hash))
+        )
+        if any(
+            decision.key == pair_key
+            if decision.match_mode == "exact"
+            else _covers(spans, first_span, second_span)
+            for decision, spans in decided
+        ):
             continue
         result.append((first, second))
     return tuple(result)
@@ -63,6 +79,15 @@ def undecided_pairs(
 
 def _overlap(one: Span, other: Span) -> bool:
     return one[0] == other[0] and one[1] <= other[2] and other[1] <= one[2]
+
+
+def _fully_excluded(passage: Span, excluded: Span) -> bool:
+    """An exclusion makes a passage moot only when it covers the whole unit."""
+    return (
+        passage[0] == excluded[0]
+        and excluded[1] <= passage[1]
+        and passage[2] <= excluded[2]
+    )
 
 
 def _covers(decision_spans: Sequence[Span], first: Span, second: Span) -> bool:

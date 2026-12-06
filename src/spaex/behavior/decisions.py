@@ -94,9 +94,12 @@ class Decision:
     choice: Choice
     asked_at: str
     answered_at: str
+    # Missing in existing schema-2 records; those retain passage-overlap
+    # matching for decisions made by spec 030.
+    match_mode: Literal["overlap", "exact"] = "overlap"
 
     def as_json(self) -> dict[str, Any]:
-        return {
+        value = {
             "kind": self.kind,
             "summary": self.summary,
             "passages": [p.as_json() for p in self.passages],
@@ -104,6 +107,9 @@ class Decision:
             "asked_at": self.asked_at,
             "answered_at": self.answered_at,
         }
+        if self.match_mode == "exact":
+            value["match_mode"] = "exact"
+        return value
 
     @staticmethod
     def from_json(key: str, obj: Mapping[str, Any]) -> Decision:
@@ -122,6 +128,9 @@ class Decision:
                 choice.kept is not None and 0 <= choice.kept < len(passages)
             ):
                 raise DecisionsStoreError(f"decision {key!r}: kept index out of range")
+            match_mode = obj.get("match_mode", "overlap")
+            if match_mode not in ("overlap", "exact"):
+                raise DecisionsStoreError(f"decision {key!r}: unknown match mode {match_mode!r}")
             return Decision(
                 key=key,
                 kind=str(obj["kind"]),
@@ -130,6 +139,7 @@ class Decision:
                 choice=choice,
                 asked_at=str(obj["asked_at"]),
                 answered_at=str(obj["answered_at"]),
+                match_mode=match_mode,
             )
         except KeyError as exc:
             raise DecisionsStoreError(f"decision {key!r} missing field {exc}") from exc
@@ -203,13 +213,12 @@ class DecisionStore:
 
     def as_json(self) -> dict[str, Any]:
         payload: dict[str, Any] = {"schema_version": self.schema_version}
-        if self.schema_version == LEGACY_SCHEMA_VERSION:
-            if self.checked is not None:
-                payload["checked"] = {
-                    "source_hash": self.checked.source_hash,
-                    "prompt_hash": self.checked.prompt_hash,
-                }
-        else:
+        if self.checked is not None:
+            payload["checked"] = {
+                "source_hash": self.checked.source_hash,
+                "prompt_hash": self.checked.prompt_hash,
+            }
+        if self.schema_version != LEGACY_SCHEMA_VERSION:
             if self.analysis is not None:
                 payload["analysis"] = {
                     "prompt_hash": self.analysis.prompt_hash,
@@ -228,7 +237,7 @@ class DecisionStore:
 def load(path: Path) -> DecisionStore:
     """Read `decisions.json` in either schema version; empty when absent."""
     if not path.exists():
-        return DecisionStore()
+        return DecisionStore(schema_version=LEGACY_SCHEMA_VERSION)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
@@ -319,9 +328,18 @@ def valid_decisions(
 def valid_open_findings(
     store: DecisionStore, fragments: Sequence[BehaviorFragment]
 ) -> tuple[OpenFinding, ...]:
-    """Open findings whose passages all still occur exactly once in their fragments."""
+    """Keep open findings with at least one surviving undecided passage pair."""
     index = fragment_index(fragments)
-    return tuple(finding for finding in store.open if _passages_exist(finding.passages, index))
+    result: list[OpenFinding] = []
+    for finding in store.open:
+        surviving = tuple(
+            passage
+            for passage in finding.passages
+            if _passages_exist((passage,), index)
+        )
+        if len(surviving) >= 2:
+            result.append(replace(finding, passages=surviving))
+    return tuple(result)
 
 
 def _passages_exist(
