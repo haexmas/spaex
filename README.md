@@ -42,9 +42,11 @@ Every adoption above is **project scope**: recorded in the committed `.spaex/man
 
 `info/exclude` is shared by all worktrees of a clone, so a local entry from one worktree also hides an untracked file at the same path in the others. A spaex version without local scope drops `.spaex/local/` on its next install; recreate it with `spaex add --local`.
 
-### In a repository whose team does not use spaex
+### Technical workaround for a repository whose team does not use spaex
 
-Local scope needs a project manifest to exist: `spaex add --local` refuses without `.spaex/manifest.json`, and the bootstrap block makes that file the condition for an agent to look for a constitution at all. In a team repository that does not use spaex, three steps give one developer their own molecules:
+Local scope needs a project manifest to exist: `spaex add --local` refuses without `.spaex/manifest.json`, and the bootstrap block makes that file the condition for an agent to look for a constitution at all. The following steps were verified as a technical workaround, but they do not settle whether a local manifest can authorize external molecule content. The current opt-in rule forbids inheriting external harness content when the per-project allowlist is empty. Do not use this workaround to adopt external molecules until [Spec 031 FR-014](specs/031-local-only-scope/spec.md#functional-requirements) is resolved.
+
+Once that policy question is resolved, the technical steps are:
 
 1. Add `.spaex/` to the repository's `.gitignore` and commit that line. It is the one change the team sees.
 2. Create a placeholder project manifest, `.spaex/manifest.json`, with an empty adoption list. The line from step 1 hides it:
