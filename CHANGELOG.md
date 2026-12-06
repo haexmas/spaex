@@ -1,5 +1,17 @@
 # Changelog
 
+## [7.0.1](https://github.com/haexmas/spaex/compare/v7.0.0...v7.0.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **behavior:** start a missing decisions store on schema 2 ([b2f264a](https://github.com/haexmas/spaex/commit/b2f264aab1c9cbedaf302c2efd3f7190e1896ef1))
+
+
+### Documentation
+
+* **behavior:** clarify decisions store schema ([4ed0472](https://github.com/haexmas/spaex/commit/4ed047272fc95536c8c7f536ed4453044a26329b))
+
 ## [7.0.0](https://github.com/haexmas/spaex/compare/v6.0.1...v7.0.0) (2026-12-06)
 
 
