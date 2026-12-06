@@ -16,6 +16,7 @@
 - [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
+- [x] Size units, excluded/elided measures, and default-output changes are explicit
 - [x] Success criteria are technology-agnostic (no implementation details)
 - [x] All acceptance scenarios are defined
 - [x] Edge cases are identified
@@ -33,5 +34,5 @@
 
 - Depends on spec 032, which is not merged yet. Planning should wait for it.
 - Summarising text with a model is excluded on purpose (FR-001); spec 030 replaced exactly that because it lost rules. The specification says so in "Why".
-- Both new behaviours are off by default (FR-002, FR-007, FR-012), so existing consumers see no change until they opt in. Whether one of them should become the default later is a decision for after it has been used.
+- Priority resolution and elision are off by default; composition and decision behavior stay the same. Status gains the additive size report required by FR-010. Whether either behavior should become the default later is a decision for after it has been used.
 - Loading guidance on demand is named as the larger lever and left out of scope.

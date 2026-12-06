@@ -28,9 +28,13 @@ Rewriting or summarising the text with a model, the way an agent compacts its co
 
 The terms of specs 030 and 032 apply. This specification adds:
 
-- **Resolution by priority**: deciding a duplicate without asking, by keeping the passage of the molecule with the higher effective priority.
+- **Resolution by priority**: deciding a duplicate without asking, by keeping the passage of the molecule with the higher effective priority. Effective priority follows spaex's existing ascending order, so a lower numeric value has higher precedence; equal values tie.
 - **Elided passage**: an excluded passage whose text is left out of the composed constitution and replaced by a one-line reference to where it can be read.
 - **Size budget**: a size, set per project, above which status warns.
+
+## Size measurement
+
+All sizes are UTF-8 bytes. The budget applies to the complete rendered constitution, including its header, fragment markers, exclusion comments or elision references. The per-molecule size is the UTF-8 byte count of that molecule's rendered fragment content; shared document overhead is reported only in the total. Excluded size counts the source text of excluded passages, whether it remains in a comment or is elided. Elided size counts the source text omitted from the rendered constitution. Potential savings for open duplicates count each passage once: within each connected group of overlapping duplicate findings, the estimate is the total source-text size minus the largest passage's size.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -79,7 +83,7 @@ The operator, or a pipeline, asks how large the constitution is and what makes i
 
 **Acceptance Scenarios**:
 
-1. **Given** any project with a composed constitution, **When** status runs, **Then** it shows the total size, the size per molecule, the size excluded or elided, and the size the open duplicates would save if resolved.
+1. **Given** any project with a composed constitution, **When** status runs, **Then** it shows the total size, the size per molecule, excluded and elided source-text sizes, and the size the open duplicates would save if resolved.
 2. **Given** a size budget is set and exceeded, **When** status runs, **Then** it warns and names the largest molecules.
 3. **Given** a pipeline that enforces the budget, **When** the check command runs above the budget, **Then** it fails without calling a model.
 4. **Given** no budget is set, **When** status runs, **Then** it reports sizes and warns about nothing.
@@ -108,15 +112,15 @@ The operator, or a pipeline, asks how large the constitution is and what makes i
 - **FR-007**: A project MUST be able to turn on elision. It MUST be off by default. With it on, an excluded passage MUST be replaced in the composed constitution by a single line that names the kept passage and the location of the excluded text.
 - **FR-008**: The full text of every elided passage MUST remain available to the operator and to trace.
 - **FR-009**: Rendering MUST stay a pure function of the fragments, the decisions, the resolutions and the settings: the same inputs MUST give a byte-identical file.
-- **FR-010**: Status MUST report the total size of the composed constitution, the size per molecule, the size excluded or elided, and the size the open duplicates would save.
+- **FR-010**: Status MUST report UTF-8 byte sizes for the complete rendered constitution, each molecule's rendered fragment content, excluded source text, elided source text, and the potential savings from resolving open duplicate groups as defined above.
 - **FR-011**: A project MUST be able to set a size budget. Status MUST warn above it; the check command MUST be able to fail above it. Neither may call a model.
-- **FR-012**: With every setting of this feature at its default, every output MUST be byte-identical to spec 032.
+- **FR-012**: With resolution by priority and elision at their defaults, composition and decision behavior MUST remain byte-identical to spec 032. Status adds the size measurements required by FR-010; that additive report is the only default output change.
 
 ### Key Entities
 
 - **Resolution by priority**: an automatic decision about one duplicate pair, derived from effective priorities; recorded apart from operator decisions.
 - **Project setting**: whether resolution by priority and elision are on, and the size budget.
-- **Size report**: total, per molecule, excluded or elided, and potential savings.
+- **Size report**: total, per molecule, excluded and elided source text, and potential savings.
 
 ## Success Criteria *(mandatory)*
 
@@ -126,7 +130,7 @@ The operator, or a pipeline, asks how large the constitution is and what makes i
 - **SC-002**: With elision on, every excluded passage reduces the composed constitution by its own size minus at most one line.
 - **SC-003**: No passage text in the composed constitution differs from the text its author wrote, in 100% of renders.
 - **SC-004**: An operator can see in under one second, without a model call, which molecules make the constitution large and how much resolving the open duplicates would save.
-- **SC-005**: Projects that do not change a setting see no difference in any output.
+- **SC-005**: Projects that keep priority resolution and elision off have the same composition and decision behavior as spec 032; status shows the additive size report.
 
 ## Assumptions
 
