@@ -134,7 +134,7 @@ The operator, or a pipeline, can see without a model call whether everything is 
 - The model is unavailable or answers in an invalid form: the analysis fails and changes nothing. Installs are unaffected.
 - A decision file written under spec 030 refers to line ranges: it stays valid for the pairs it names; a "keep all" decision has no effect on the constitution in either scheme.
 - A passage the operator excluded changes its text upstream: it is no longer excluded, counts as not analyzed, and the next analysis can raise it again.
-- The local constitution of spec 029 is analyzed under the same rules, and a finding between a project passage and a local passage is raised when either side changed.
+- The local constitution of spec 029 is analyzed on its own under the same rules, as it is checked on its own today. Project passages and local passages are not compared with each other.
 - Two passages in the same fragment say the same thing: not a finding, as in spec 030; findings are between different fragments.
 
 ## Requirements *(mandatory)*
