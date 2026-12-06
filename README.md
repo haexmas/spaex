@@ -42,6 +42,29 @@ Every adoption above is **project scope**: recorded in the committed `.spaex/man
 
 `info/exclude` is shared by all worktrees of a clone, so a local entry from one worktree also hides an untracked file at the same path in the others. A spaex version without local scope drops `.spaex/local/` on its next install; recreate it with `spaex add --local`.
 
+### In a repository whose team does not use spaex
+
+Local scope needs a project manifest to exist: `spaex add --local` refuses without `.spaex/manifest.json`, and the bootstrap block makes that file the condition for an agent to look for a constitution at all. In a team repository that does not use spaex, three steps give one developer their own molecules:
+
+1. Add `.spaex/` to the repository's `.gitignore` and commit that line. It is the one change the team sees.
+2. Create a placeholder project manifest, `.spaex/manifest.json`, with an empty adoption list. The line from step 1 hides it:
+
+   ```json
+   {
+     "spaex_version": "4",
+     "identity": "com.example.team-repository",
+     "compounds": []
+   }
+   ```
+
+3. Adopt in local scope: `spaex add --local <source-url> <molecule-ids>`.
+
+Git then reports nothing. Local files outside `.spaex/` are excluded by the block in `info/exclude` described above, and agents read `.spaex/local/constitution.md` because a project manifest exists.
+
+When the team later adopts spaex, it removes the ignore line and commits a project manifest of its own. A pull then replaces the placeholder (git overwrites an ignored file) and the local adoptions stay installed.
+
+[Spec 031](specs/031-local-only-scope/) describes local scope without a project manifest, which would make steps 1 and 2 unnecessary. It is recorded for later and not implemented.
+
 ## Molecule install-hooks
 
 A molecule may declare an optional `install_hook` in its `manifest.json`. `spaex install` invokes it as a normal subprocess (arbitrary code, consumer-user permissions, full environment inheritance) after any required atom materialization and before publishing the install.lock generation; hook-only molecules run without atom materialization. Per-molecule `on_failure: "abort" | "warn"` selects between transaction rollback and continue-with-`hook_status`-recorded. Consumers can opt out for a single invocation via `spaex install --no-install-hooks` (or `spaex add --no-install-hooks` / `spaex remove --no-install-hooks`; both also accept `--speckit-agents` and `--no-speckit-integrations` for their internal install). See [docs/install-hooks.md](docs/install-hooks.md) for the full contract: declaration schema, execution semantics, the four failure kinds, idempotency, non-reversibility, and the trust model.
