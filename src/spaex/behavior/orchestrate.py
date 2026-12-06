@@ -211,9 +211,20 @@ def _pruned(assessment: Assessment) -> DecisionStore:
     present = {fragment.scoped_id for fragment in assessment.fragments}
     analysis = store.analysis
     if analysis is not None:
+        valid_keys = {decision.key for decision in assessment.valid}
+        invalidated_fragments = {
+            passage.scoped_id
+            for key, decision in store.decisions.items()
+            if key not in valid_keys
+            for passage in decision.passages
+        }
         analysis = replace(
             analysis,
-            fragments={k: v for k, v in analysis.fragments.items() if k in present},
+            fragments={
+                k: v
+                for k, v in analysis.fragments.items()
+                if k in present and k not in invalidated_fragments
+            },
         )
     return replace(
         store,
@@ -236,15 +247,10 @@ def outcome_report(outcome: BehaviorOutcome) -> str:
 
     ``""`` when nothing was published or removed.
     """
-    if outcome.published and outcome.unanalyzed_count:
+    if outcome.published:
         return (
             f"composed .spaex/constitution.md ({outcome.fragment_count} fragment(s), "
             f"{outcome.decision_count} decision(s))\n" + unanalyzed_hint(outcome)
-        )
-    if outcome.published:
-        return (
-            f"reused .spaex/constitution.md ({outcome.fragment_count} fragment(s), "
-            "fragments and decisions unchanged, no check needed)\n"
         )
     if outcome.removed_constitution:
         return "removed .spaex/constitution.md (no active fragments)\n"

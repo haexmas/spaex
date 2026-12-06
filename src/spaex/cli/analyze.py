@@ -14,15 +14,32 @@ from pathlib import Path
 from typing import Any
 
 from spaex.behavior.analysis import AnalysisOutcome, analyze
-from spaex.behavior.ask import OperatorDecision, default_operator_decision
-from spaex.behavior.decisions import OpenFinding
+from spaex.behavior.ask import (
+    OperatorDecision,
+    default_operator_decision,
+    escape_terminal_controls,
+)
+from spaex.behavior.decisions import (
+    DECISIONS_FILENAME,
+    SCHEMA_VERSION,
+    OpenFinding,
+    load as load_decisions,
+)
 from spaex.behavior.materialize import project_local_from_config
 from spaex.cli.install import _load_consumer_manifest
 from spaex.constitution.resolve import resolve_install_inputs
 from spaex.install import local_scope
-from spaex.io.state import default_state_root
+from spaex.install.lock import OwnerToken
+from spaex.install.manifest_lock import (
+    DEFAULT_LOCK_TIMEOUT_SECONDS,
+    ManifestLockContext,
+    active_manifest_lock_path,
+)
+from spaex.io.state import default_state_root, transaction_paths
+from spaex.io.writer_lock import ConstitutionWriterLock
 from spaex.paths import local_dir
 from spaex.util import exit_codes
+from spaex.util.errors import HaexError
 
 
 def add_parser(subparsers: Any) -> None:
@@ -54,38 +71,57 @@ def add_parser(subparsers: Any) -> None:
 def run(args: argparse.Namespace) -> int:
     repo_root = Path(args.repo_root).resolve()
     state_root = default_state_root()
-    manifest = _load_consumer_manifest(repo_root)
-    operator = _operator()
+    timeout = getattr(args, "lock_timeout", DEFAULT_LOCK_TIMEOUT_SECONDS)
+    paths = transaction_paths(repo_root, state_root)
+    with ManifestLockContext(
+        active_manifest_lock_path(repo_root), timeout_seconds=timeout
+    ), ConstitutionWriterLock(paths.mutex, OwnerToken.emit()):
+        manifest = _load_consumer_manifest(repo_root)
+        decision_dir = local_dir(repo_root) if args.local else repo_root / ".spaex"
+        store = load_decisions(decision_dir / DECISIONS_FILENAME)
+        if store.schema_version != SCHEMA_VERSION:
+            scope = " --local" if args.local else ""
+            raise HaexError(
+                message="the decisions store must be migrated to schema 2 before analysis",
+                diagnostic_key="behavior-schema-migration-required",
+                exit_code=exit_codes.USAGE,
+                hint=(
+                    f"Run `spaex migrate decisions{scope}`, review the generated "
+                    "`.migrated` diff, replace `decisions.json` with the reviewed "
+                    "sidecar, then retry `spaex analyze`."
+                ),
+            )
+        operator = _operator()
 
-    if args.local:
-        resolution = local_scope.resolve(
-            manifest, local_scope.load_overlay(repo_root), state_root
-        )
-        outcome = analyze(
-            repo_root=repo_root,
-            state_root=state_root,
-            resolved=list(resolution.resolved),
-            spaex_dir=local_dir(repo_root),
-            preamble=local_scope.LOCAL_PREAMBLE,
-            operator_decision=operator,
-            decide_duplicates=args.decide,
-            analyze_all=args.analyze_all,
-        )
-    else:
-        _contributions, resolved = resolve_install_inputs(manifest, state_root)
-        outcome = analyze(
-            repo_root=repo_root,
-            state_root=state_root,
-            resolved=resolved,
-            project_local=project_local_from_config(
-                getattr(manifest, "local_fragments", ()), repo_root=repo_root
-            ),
-            operator_decision=operator,
-            decide_duplicates=args.decide,
-            analyze_all=args.analyze_all,
-        )
+        if args.local:
+            resolution = local_scope.resolve(
+                manifest, local_scope.load_overlay(repo_root), state_root
+            )
+            outcome = analyze(
+                repo_root=repo_root,
+                state_root=state_root,
+                resolved=list(resolution.resolved),
+                spaex_dir=local_dir(repo_root),
+                preamble=local_scope.LOCAL_PREAMBLE,
+                operator_decision=operator,
+                decide_duplicates=args.decide,
+                analyze_all=args.analyze_all,
+            )
+        else:
+            _contributions, resolved = resolve_install_inputs(manifest, state_root)
+            outcome = analyze(
+                repo_root=repo_root,
+                state_root=state_root,
+                resolved=resolved,
+                project_local=project_local_from_config(
+                    getattr(manifest, "local_fragments", ()), repo_root=repo_root
+                ),
+                operator_decision=operator,
+                decide_duplicates=args.decide,
+                analyze_all=args.analyze_all,
+            )
 
-    sys.stdout.write(format_report(outcome))
+    sys.stdout.write(format_report(outcome, local=args.local))
     if outcome.contradictions:
         return exit_codes.BEHAVIOR_SEMANTIC_REFUSE
     return exit_codes.SUCCESS
@@ -96,7 +132,7 @@ def _operator() -> OperatorDecision | None:
     return default_operator_decision if sys.stdin.isatty() else None
 
 
-def format_report(outcome: AnalysisOutcome) -> str:
+def format_report(outcome: AnalysisOutcome, *, local: bool = False) -> str:
     """The text `spaex analyze` prints: what was analyzed and what is open."""
     if not outcome.fragment_count:
         return "spaex analyze: no fragments, nothing to analyze\n"
@@ -112,10 +148,11 @@ def format_report(outcome: AnalysisOutcome) -> str:
         lines += ["", f"contradictions ({len(outcome.contradictions)})"]
         lines += _findings(outcome.contradictions)
     if outcome.duplicates:
+        command = "spaex analyze --local --decide" if local else "spaex analyze --decide"
         lines += [
             "",
             f"duplicates ({len(outcome.duplicates)})  "
-            "not asked; decide with `spaex analyze --decide`",
+            f"not asked; decide with `{command}`",
         ]
         lines += _findings(outcome.duplicates)
     return "\n".join(lines) + "\n"
@@ -124,9 +161,9 @@ def format_report(outcome: AnalysisOutcome) -> str:
 def _findings(findings: tuple[OpenFinding, ...]) -> list[str]:
     lines: list[str] = []
     for number, finding in enumerate(findings, start=1):
-        lines.append(f"  {number}. {finding.summary}")
+        lines.append(f"  {number}. {escape_terminal_controls(finding.summary)}")
         for ref in finding.passages:
-            first_line = ref.text.split("\n", 1)[0].strip()
+            first_line = escape_terminal_controls(ref.text.split("\n", 1)[0]).strip()
             excerpt = first_line if len(first_line) <= 72 else first_line[:69] + "..."
             lines.append(f"     {ref.scoped_id}: {excerpt}")
     return lines

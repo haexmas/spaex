@@ -175,14 +175,12 @@ def compose_local_behavior(
         preamble=LOCAL_PREAMBLE,
     )
     path = LOCAL_CONSTITUTION_RELATIVE_PATH
-    if outcome.published and outcome.unanalyzed_count:
+    if outcome.published:
         sys.stdout.write(
             f"composed {path} ({outcome.fragment_count} fragment(s), "
             f"{outcome.decision_count} decision(s))\n"
         )
         sys.stdout.write(behavior_orchestrate.unanalyzed_hint(outcome, local=True))
-    elif outcome.published:
-        sys.stdout.write(f"reused {path} ({outcome.fragment_count} fragment(s))\n")
     if outcome.published:
         from spaex.cli import behavior_commands  # local import to avoid cycles
 

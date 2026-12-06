@@ -11,6 +11,8 @@ spaex analyze [--decide] [--all] [--local]
 | `--all` | Treat every fragment as not analyzed. |
 | `--local` | Analyze the local constitution of spec 029 and its own store instead. |
 
+Before analysis, a schema-1 decisions store must be migrated and reviewed with `spaex migrate decisions`; use `--local` on that command for the local store. `spaex analyze` refuses to upgrade the store in place.
+
 ## Behaviour
 
 1. Determine the fragments that are not analyzed. If there are none and `--all` is not given, make no model call.
@@ -18,7 +20,7 @@ spaex analyze [--decide] [--all] [--local]
 3. Widen every reported passage to units, drop findings out of scope, and merge what remains with the open findings already stored.
 4. Print the report.
 5. In a terminal: ask about every open contradiction, pair by pair, skipping decided and moot pairs; with `--decide`, about open duplicates as well. Store each answer when it is given.
-6. Record the analyzed fragments, write the store (schema 2) and the composed constitution in one transaction.
+6. Save the analyzed fragments and current open findings in the migrated schema-2 store before asking questions. Save each answer separately when it is given. After questions finish or are interrupted, call `orchestrate.run` to render the constitution. These writes are separate: analysis state and answers remain saved if rendering is interrupted or fails.
 
 ## Report
 

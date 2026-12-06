@@ -214,9 +214,10 @@ def test_check_is_green_after_the_move_and_an_analysis(
 
 
 def test_without_an_operator_the_move_completes_and_the_finding_stays_open(
-    v1_repo: SimpleNamespace, stub_check: StubCheck
+    v1_repo: SimpleNamespace, stub_check: StubCheck, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Nobody can be asked: the format still moves, and the analysis reports what is open."""
+    monkeypatch.setattr("spaex.cli.analyze._operator", lambda: None)
     _contradiction(stub_check)
     spaex_dir = v1_repo.consumer / ".spaex"
 

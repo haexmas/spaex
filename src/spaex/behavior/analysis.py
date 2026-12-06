@@ -16,6 +16,7 @@ findings; an install never does. One run:
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -23,6 +24,7 @@ from pathlib import Path
 from spaex.behavior import orchestrate
 from spaex.behavior.ask import OperatorDecision
 from spaex.behavior.composer.check import Finding, check_fragments
+from spaex.behavior.composer.failure import ComposerFailureCategory, raise_for
 from spaex.behavior.composer.invoke import (
     InvokeOptions,
     resolve_composer_log_path,
@@ -32,6 +34,7 @@ from spaex.behavior.decisions import (
     DECISIONS_FILENAME,
     SCHEMA_VERSION,
     AnalysisState,
+    Choice,
     Decision,
     DecisionStore,
     OpenFinding,
@@ -165,7 +168,7 @@ def in_scope(
     touched (FR-007); the prompt asks the model for the same, but is not relied on.
     """
     index = fragment_index(fragments)
-    result: dict[str, OpenFinding] = {}
+    result: dict[tuple[str, str], OpenFinding] = {}
     for finding in findings:
         refs: list[PassageRef] = []
         for passage in finding.passages:
@@ -174,12 +177,20 @@ def in_scope(
                 fragment, *widen_to_units(fragment, passage.start, passage.end)
             )
             if locate(fragment, unit.text) is None:
-                break  # the same text twice in one fragment cannot be told apart later
+                if finding.kind == "contradiction" and any(
+                    ref.scoped_id in changed for ref in finding.passages
+                ):
+                    raise_for(
+                        ComposerFailureCategory.INVALID_OUTPUT,
+                        "could not uniquely locate an in-scope contradiction after "
+                        f"widening {passage.scoped_id} to its complete passage"
+                    )
+                break
             refs.append(PassageRef(unit.scoped_id, unit.text_hash, unit.text))
         else:
             if any(ref.scoped_id in changed for ref in refs):
                 candidate = OpenFinding(finding.kind, finding.summary, tuple(refs))
-                result.setdefault(_key(candidate.passages), candidate)
+                result.setdefault((candidate.kind, _key(candidate.passages)), candidate)
     return tuple(result.values())
 
 
@@ -194,10 +205,15 @@ def _with_open(
 ) -> DecisionStore:
     """`store` with exactly those candidates open that still have a pair to decide."""
     decisions = tuple(store.decisions.values())
-    unique: dict[str, OpenFinding] = {}
+    unique: dict[tuple[str, str], OpenFinding] = {}
     for finding in candidates:
-        if undecided_pairs(finding.passages, fragments=fragments, decisions=decisions):
-            unique.setdefault(_key(finding.passages), finding)
+        if undecided_pairs(
+            finding.passages,
+            fragments=fragments,
+            decisions=decisions,
+            kind=finding.kind,
+        ):
+            unique.setdefault((finding.kind, _key(finding.passages)), finding)
     ordered = sorted(
         unique.values(),
         key=lambda f: (
@@ -236,6 +252,7 @@ def _ask(
                         finding.passages,
                         fragments=fragments,
                         decisions=tuple(store.decisions.values()),
+                        kind=finding.kind,
                     )
                     if _key(candidate) not in asked
                 ),
@@ -244,15 +261,23 @@ def _ask(
             if pair is None:
                 break
             first, second = pair
-            asked.add(_key(pair))
             asked_at = utc_timestamp()
-            choice = operator_decision(
-                Finding(
-                    kind=finding.kind,
-                    summary=finding.summary,
-                    passages=(passage(first), passage(second)),
-                )
+            prompt = Finding(
+                kind=finding.kind,
+                summary=finding.summary,
+                passages=(passage(first), passage(second)),
             )
+            while True:
+                choice = operator_decision(prompt)
+                if choice.kind != "keep" or not _choice_conflicts_with_exclusions(
+                    choice, prompt, fragments, tuple(store.decisions.values())
+                ):
+                    break
+                sys.stderr.write(
+                    "That choice would keep text already excluded by an earlier "
+                    "decision. Choose another passage or keep all.\n"
+                )
+            asked.add(_key(pair))
             store = store.with_decision(
                 Decision(
                     key=_key((first, second)),
@@ -262,11 +287,35 @@ def _ask(
                     choice=choice,
                     asked_at=asked_at,
                     answered_at=utc_timestamp(),
+                    match_mode="exact",
                 )
             )
             store = _with_open(store, store.open, fragments)
             save(path, store)
     return store
+
+
+def _choice_conflicts_with_exclusions(
+    choice: Choice,
+    finding: Finding,
+    fragments: Sequence[BehaviorFragment],
+    decisions: Sequence[Decision],
+) -> bool:
+    from spaex.behavior.render import excluded_ranges
+
+    if choice.kind != "keep" or choice.kept is None:
+        return False
+    passage = finding.passages[choice.kept]
+    return any(
+        excluded.scoped_id == passage.scoped_id
+        and excluded.start <= passage.end
+        and passage.start <= excluded.end
+        for excluded in (
+            item
+            for ranges in excluded_ranges(fragments, decisions).values()
+            for item in ranges
+        )
+    )
 
 
 __all__ = ["AnalysisOutcome", "analyze", "in_scope"]

@@ -94,7 +94,12 @@ class Assessment:
             finding
             for finding in self.open_findings
             if finding.kind == "contradiction"
-            and undecided_pairs(finding.passages, fragments=self.fragments, decisions=self.valid)
+            and undecided_pairs(
+                finding.passages,
+                fragments=self.fragments,
+                decisions=self.valid,
+                kind="contradiction",
+            )
         )
 
 
@@ -135,9 +140,24 @@ def _analyzed(
         if store.checked == Checked(fingerprint, prompt_hash):
             return {fragment.scoped_id: fragment_hash(fragment) for fragment in fragments}
         return {}
-    if store.analysis is None or store.analysis.prompt_hash != prompt_hash:
+    if store.analysis is None:
+        if store.checked == Checked(fingerprint, prompt_hash):
+            return {fragment.scoped_id: fragment_hash(fragment) for fragment in fragments}
         return {}
-    return store.analysis.fragments
+    if store.analysis.prompt_hash != prompt_hash:
+        return {}
+    valid_keys = {decision.key for decision in valid_decisions(store, fragments)}
+    invalidated_fragments = {
+        passage.scoped_id
+        for key, decision in store.decisions.items()
+        if key not in valid_keys
+        for passage in decision.passages
+    }
+    return {
+        key: value
+        for key, value in store.analysis.fragments.items()
+        if key not in invalidated_fragments
+    }
 
 
 def expected_text(

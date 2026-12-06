@@ -17,6 +17,10 @@
 
 New. See [analyze-command.md](analyze-command.md).
 
+## `spaex migrate decisions [--local] [--dry-run|--check]`
+
+Prepares a schema-2 decisions store in a `.migrated` sidecar, prints a deterministic diff, and never replaces the source file. Review and apply the sidecar before `spaex analyze`; `--dry-run` prints without writing, and `--check` exits 1 when migration is needed.
+
 ## `spaex constitution build`
 
 - Never calls a model.

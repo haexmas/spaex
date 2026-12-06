@@ -83,15 +83,18 @@ def _next_fence(fence: _Fence | None, line: str) -> _Fence | None:
 def units(fragment: BehaviorFragment) -> tuple[tuple[int, int], ...]:
     """Line ranges (1-based, inclusive) of the fixed passages of a fragment body.
 
-    A unit is a heading line, a list item with its continuation lines, a
-    paragraph, or a whole fenced code block. A nested list item is a unit of
-    its own. Units depend only on the fragment text, so a finding or decision
-    that names one means the same lines on every run (Spec 032, research R4).
+    A unit is a heading line, a list item with its indented continuation
+    paragraphs, a paragraph, or a whole fenced code block. A nested list item
+    is a unit of its own. Units depend only on the fragment text, so a finding
+    or decision that names one means the same lines on every run (Spec 032,
+    research R4).
     """
     lines = canonical_lines(fragment.body)
     result: list[tuple[int, int]] = []
     start: int | None = None
     fence: _Fence | None = None
+    list_indent: int | None = None
+    pending_blank: int | None = None
 
     def close(end: int) -> None:
         nonlocal start
@@ -106,17 +109,48 @@ def units(fragment: BehaviorFragment) -> tuple[tuple[int, int], ...]:
             if fence is None:
                 close(number)
             continue
+        if pending_blank is not None and line.strip():
+            indent = len(line) - len(line.lstrip(" \t"))
+            is_continuation = (
+                list_indent is not None
+                and indent > list_indent
+                and not _LIST_ITEM_RE.match(line)
+                and not _HEADING_RE.match(line)
+                and fence is None
+            )
+            if not is_continuation:
+                close(pending_blank - 1)
+                list_indent = None
+            pending_blank = None
         if fence is not None:
             close(number - 1)
             start = number
+            list_indent = None
+            pending_blank = None
         elif not line.strip():
-            close(number - 1)
+            if list_indent is None:
+                close(number - 1)
+            elif pending_blank is None:
+                pending_blank = number
         elif _HEADING_RE.match(line):
             close(number - 1)
             result.append((number, number))
-        elif start is None or _LIST_ITEM_RE.match(line):
-            close(number - 1)
-            start = number
+            list_indent = None
+            pending_blank = None
+        else:
+            if _LIST_ITEM_RE.match(line):
+                close(number - 1)
+                start = number
+                list_indent = len(line) - len(line.lstrip(" \t"))
+            elif start is None:
+                start = number
+                list_indent = None
+            elif list_indent is not None:
+                indent = len(line) - len(line.lstrip(" \t"))
+                if indent <= list_indent:
+                    close(number - 1)
+                    start = number
+                    list_indent = None
     close(len(lines))
     return tuple(result)
 

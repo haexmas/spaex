@@ -6,7 +6,7 @@
 
 ## Summary
 
-The check of spec 030 leaves the install. `spaex install` renders the composed constitution from the fragments and the stored decisions and never calls a model or asks a question. A new command, `spaex analyze`, runs the model step on purpose: it looks only at findings that involve a fragment changed since its last analysis, reports duplicates without asking, asks about contradictions, and stores each answer for a pair of fixed passages (a list item or paragraph), so a regrouped or recut finding is not asked again. Status and `spaex constitution build --check` show what is not analyzed and which contradictions are open.
+The check of spec 030 leaves the install. `spaex install` renders the composed constitution from the fragments and the stored decisions and never calls a model or asks a question. A new command, `spaex analyze`, runs the model step on purpose: it looks only at findings that involve a fragment changed since its last analysis, reports duplicates without asking, asks about contradictions, and stores each answer for a pair of fixed passages (a heading, list item, paragraph, or fenced code block), so a regrouped or recut finding is not asked again. Status and `spaex constitution build --check` show what is not analyzed and which contradictions are open.
 
 The design decisions and the alternatives are in [research.md](research.md).
 
@@ -49,7 +49,7 @@ The design decisions and the alternatives are in [research.md](research.md).
 | Rule | Assessment |
 | ---- | ---------- |
 | `speckit-workflow-adherence` | Pass. Specify, review, plan; the review gates of `.specify/workflows/speckit/workflow.yml` are observed. |
-| `self-modifying-instructions-review-gated` | **For the operator.** The rule asks that a schema migration of a versioned config file run through an explicit migration verb that writes a sidecar, prints a diff and supports a dry run. `decisions.json` moves from schema version 1 to 2 (research R9). This plan makes the change happen only when the operator runs `spaex analyze`, never on install, and the file is tracked, so the change is a reviewable diff. It does not write a sidecar. Spec 030 changed the composed file's format in place on install; this plan is stricter than that precedent and looser than the rule's letter. See Complexity Tracking. |
+| `self-modifying-instructions-review-gated` | Pass. `spaex migrate decisions` prepares schema 2 in a `.migrated` sidecar, prints a deterministic diff, and supports `--dry-run` and `--check`. |
 | `general-coding`: files up to 500 lines | Pass by design. `orchestrate.py` (456) and `composer/invoke.py` (485) are near the limit, so the analysis goes into a new module and `orchestrate.py` shrinks. |
 | `general-coding`: tests in separate files | Pass. |
 | `ponytail` / graphify-first: extend what exists | Pass. `finding_key`, `validate_range`, `locate`, `check_fragments`, `ask.default_operator_decision` and `Decision` are reused; see the table under the source tree. The worktree has no graph snapshot, so the graph of the primary checkout (refreshed for this plan) is consulted before each new named artifact during implementation. |
@@ -86,7 +86,7 @@ src/spaex/behavior/
 ├── render.py              # unchanged (exclusion works on line ranges, which units are)
 └── composer/
     ├── check.py           # CHANGED  payload marks changed fragments; jobs without one are skipped (R3)
-    └── prompt.py          # CHANGED  one rule about changed fragments; prompt version bump (R3)
+    └── prompt.py          # unchanged; spaex filters changed-fragment findings after parsing (R3)
 src/spaex/cli/
 ├── analyze.py             # NEW      `spaex analyze` (R8, R10, R11, R12)
 ├── main.py                # CHANGED  registers the command; removes `constitution build --force`
@@ -121,5 +121,4 @@ tests/behavior/integration/ # NEW  test_install_makes_no_model_call.py, test_ana
 
 | Deviation | Why it is needed | Simpler alternative and why it was rejected |
 | --------- | ---------------- | ------------------------------------------- |
-| `decisions.json` changes its schema version without a migration verb and sidecar (`self-modifying-instructions-review-gated`) | The store needs the per-fragment analysis state and the open findings (FR-007, FR-012). | Keeping schema 1 and adding keys: spaex 6.0 drops unknown keys on its next write, so the state would vanish silently. A separate `spaex migrate` verb: a second command the operator has to know for one file whose change `spaex analyze` already makes on purpose and visibly. |
 | A breaking command-line change (`constitution build --force` removed) | Its meaning, "run the check again", belongs to `spaex analyze --all`. | Keeping `--force` as an alias: `constitution build` would keep a path that calls the model, against FR-003. |

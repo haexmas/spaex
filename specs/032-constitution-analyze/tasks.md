@@ -22,7 +22,7 @@
 - [x] T002 [P] Write failing tests for units (list item with continuation and nested lines, paragraph, heading, fenced code block, widening a range, no overlap, every non-blank line covered) in `tests/behavior/unit/test_passage_units.py`
 - [x] T003 Implement `units` and `widen_to_units` in `src/spaex/behavior/passages.py`, reusing `canonical_lines` and the fence handling of `validate_range` (R4)
 - [x] T004 [P] Write failing tests for the store: read schema 1 and 2, write back the version read, `analysis` and `open` round-trip, refusal of other versions, in `tests/behavior/unit/test_decisions_schema_v2.py`
-- [x] T005 Implement `AnalysisState`, `OpenFinding` and schema 2 in `src/spaex/behavior/decisions.py`; keep `Decision`, `PassageRef`, `Choice` and `build_input_hash` unchanged (R2, R7, R9)
+- [x] T005 Implement `AnalysisState`, `OpenFinding` and schema 2 in `src/spaex/behavior/decisions.py`, plus the review-gated `spaex migrate decisions` sidecar workflow; preserve legacy `checked` state through migration (R2, R7, R9)
 - [x] T006 Extend `tests/behavior/unit/test_state.py` with failing tests: fragments not analyzed (no entry, changed text, changed prompt), schema 1 `checked` mapped to "all analyzed" or "none"
 - [x] T007 Implement `unanalyzed` and `open_contradictions` on `Assessment` and the "not analyzed" and "open contradiction" diagnoses in `src/spaex/behavior/state.py` (R2, R7)
 
@@ -48,8 +48,8 @@
 **Independent Test**: quickstart 2.
 
 - [x] T012 [P] [US2] Write failing tests in `tests/behavior/integration/test_analyze_command.py`: duplicate listed and not asked; contradiction asked once and applied; interrupted run resumes with the second question only; no terminal exits 21 only with an open contradiction; `--decide` asks about a duplicate and excludes the passage not kept
-- [x] T013 [US2] Create `src/spaex/behavior/analysis.py`: run the model step through `check_fragments`, merge with stored open findings, ask through `ask.default_operator_decision`, store after every answer, publish store and constitution in one transaction (R1, R7, R8)
-- [x] T014 [US2] Create `src/spaex/cli/analyze.py` (report format, `--decide`, `--all`, `--local`, exit codes) and register it in `src/spaex/cli/main.py` (contracts/analyze-command.md, R11, R12)
+- [x] T013 [US2] Create `src/spaex/behavior/analysis.py`: run the model step through `check_fragments`, merge with stored open findings, ask through `ask.default_operator_decision`, save analysis state before questions and each answer separately, then render the constitution (R1, R7, R8)
+- [x] T014 [US2] Create `src/spaex/cli/analyze.py` (report format, `--decide`, `--all`, `--local`, exit codes), add the migration CLI in `src/spaex/cli/migrate.py`, and register both in `src/spaex/cli/main.py` (contracts/analyze-command.md, R11, R12)
 - [x] T015 [US2] Adjust `tests/behavior/unit/test_ask.py` and the fixtures in `tests/behavior/conftest.py` to the new call site of the prompt
 
 **Checkpoint**: the operator can analyze on purpose; duplicates no longer ask.
@@ -62,7 +62,7 @@
 
 - [x] T016 [P] [US3] Write failing tests in `tests/behavior/unit/test_analysis_scope.py` and `tests/behavior/integration/test_analyze_incremental.py`: a finding between unchanged fragments is dropped whatever the stub returns; nothing changed means 0 stub calls; a never-analyzed consumer is analyzed whole; group jobs without a changed fragment are skipped
 - [x] T017 [US3] Add `changed` to `CheckInput` and skip jobs without a changed fragment in `src/spaex/behavior/composer/check.py` (contracts/analysis-interface.md, R3)
-- [x] T018 [US3] Add the rule about changed fragments and bump the prompt version in `src/spaex/behavior/composer/prompt.py`
+- [x] T018 [US3] Keep the prompt unchanged; filter findings involving unchanged fragments after parsing in `src/spaex/behavior/analysis.py` so existing checked state stays valid on upgrade
 - [x] T019 [US3] Filter findings to those in scope and record the analyzed fragments in `src/spaex/behavior/analysis.py` (FR-007, FR-008)
 
 **Checkpoint**: an update can only raise what it touched.

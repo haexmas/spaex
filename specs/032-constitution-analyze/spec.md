@@ -36,7 +36,7 @@ This specification reverses two things spec 030 settled, and says so here becaus
 The terms of spec 030 apply. This specification changes or adds:
 
 - **Analysis**: the step that uses a language model to find contradictions and duplicates. It replaces the check of spec 030 and is started by its own command, never by an install.
-- **Passage**: one complete list item or paragraph of a fragment body. A passage is a fixed unit of the fragment's text, not a line range chosen during the analysis.
+- **Passage**: one complete heading, list item, paragraph, or fenced code block of a fragment body. Nested list items are separate units; indented continuation paragraphs remain part of their list item. A passage is a fixed unit of the fragment's text, not a line range chosen during the analysis.
 - **Analyzed**: a fragment whose current text has been through an analysis together with the other fragments present at that time.
 - **Open contradiction**: a contradiction the analysis reported and the operator has not decided.
 
@@ -150,7 +150,7 @@ The operator, or a pipeline, can see without a model call whether everything is 
 - **FR-006**: Without a terminal the analysis MUST report all findings, ask nothing, and fail only when a contradiction is open.
 - **FR-007**: The analysis MUST raise a finding only when at least one of its passages belongs to a fragment that is new or changed since that fragment was last analyzed. spaex MUST enforce this itself and MUST NOT rely on the model to observe it.
 - **FR-008**: When no fragment is new or changed and the analysis prompt is unchanged, the analysis MUST NOT call a model.
-- **FR-009**: A passage MUST be a complete list item or paragraph of a fragment body. A location reported by the model MUST be widened to the passages it touches.
+- **FR-009**: A passage MUST be a complete heading, list item, paragraph, or fenced code block of a fragment body. Nested list items are separate units; indented continuation paragraphs remain part of their list item. A location reported by the model MUST be widened to the passages it touches.
 - **FR-010**: A decision MUST apply to a pair of passages, identified by their fragments and exact texts. A finding with more than two passages MUST be treated as its pairs, and only pairs without a decision are asked.
 - **FR-011**: A decision MUST stop applying when the text of one of its passages changes, and only then.
 - **FR-012**: Status MUST show which fragments are not analyzed and which contradictions are open. The check command of spec 030 MUST fail on either, without calling a model.
@@ -160,8 +160,8 @@ The operator, or a pipeline, can see without a model call whether everything is 
 
 ### Key Entities
 
-- **Passage**: a fixed unit of a fragment's text (list item or paragraph), identified by its fragment and its exact text.
-- **Finding**: a contradiction or a duplicate between passages of different fragments. Only contradictions are decided.
+- **Passage**: a fixed unit of a fragment's text (heading, list item, paragraph, or fenced code block), identified by its fragment and its exact text.
+- **Finding**: a contradiction or a duplicate between passages of different fragments. Contradictions are asked by default; duplicates can be decided with `--decide`.
 - **Decision**: the operator's answer about one pair of passages.
 - **Analysis state**: per fragment, the text that was last analyzed. It tells which fragments are new or changed, and replaces the single hash over all fragments.
 
