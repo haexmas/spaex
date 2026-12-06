@@ -115,7 +115,7 @@ def test_local_rules_get_their_own_document(
     assert _git(consumer, "status", "--porcelain", "--untracked-files=all") == ""
     capsys.readouterr()
     assert install_cli.run(SimpleNamespace(repo_root=str(consumer))) == 0
-    assert "reused .spaex/local/constitution.md" in capsys.readouterr().out
+    assert "composed .spaex/local/constitution.md" in capsys.readouterr().out
 
 
 def test_removing_local_rules_drops_the_document(scene: SimpleNamespace) -> None:

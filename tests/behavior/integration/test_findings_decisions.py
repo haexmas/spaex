@@ -21,11 +21,10 @@ import pytest
 
 from spaex.behavior.composer.failure import ComposerFailureCategory, raise_for
 from spaex.behavior.decisions import Choice
-from spaex.cli import analyze as analyze_cli
 from spaex.cli import install as install_cli
 from spaex.util.errors import HaexError
 
-from ..conftest import Operator, StubCheck, make_finding
+from ..conftest import Operator, StubCheck, make_finding, run_analyze
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git binary required")
 
@@ -97,11 +96,12 @@ def scene(tmp_path: Path, haex_add_helpers, monkeypatch, git_binary: str) -> Sim
         return install_cli.run(SimpleNamespace(repo_root=str(consumer), lock_timeout=5.0))
 
     def analyze(*, decide: bool = False, analyze_all: bool = False) -> int:
-        monkeypatch.setenv("SPAEX_STATE", str(state_root))
-        return analyze_cli.run(
-            SimpleNamespace(
-                repo_root=str(consumer), decide=decide, analyze_all=analyze_all, local=False
-            )
+        return run_analyze(
+            consumer,
+            state_root,
+            monkeypatch,
+            decide=decide,
+            analyze_all=analyze_all,
         )
 
     def snapshot() -> dict[str, bytes]:
