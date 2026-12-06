@@ -8,12 +8,12 @@ from pathlib import Path
 import pytest
 
 from spaex.behavior.decisions import (
+    LEGACY_SCHEMA_VERSION,
     Checked,
     Choice,
     Decision,
     DecisionsStoreError,
     DecisionStore,
-    LEGACY_SCHEMA_VERSION,
     PassageRef,
     build_input_hash,
     load,

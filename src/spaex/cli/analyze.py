@@ -23,6 +23,8 @@ from spaex.behavior.decisions import (
     DECISIONS_FILENAME,
     SCHEMA_VERSION,
     OpenFinding,
+)
+from spaex.behavior.decisions import (
     load as load_decisions,
 )
 from spaex.behavior.materialize import project_local_from_config
