@@ -21,10 +21,17 @@ import pytest
 
 from spaex.behavior.composer.failure import ComposerFailureCategory, raise_for
 from spaex.behavior.decisions import Choice
+from spaex.cli import analyze as analyze_cli
 from spaex.cli import install as install_cli
 from spaex.util.errors import HaexError
 
-from ..conftest import Operator, StubCheck, make_finding, run_analyze
+from ..conftest import (
+    Operator,
+    StubCheck,
+    make_finding,
+    migrate_decisions_for_test,
+    run_analyze,
+)
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git binary required")
 
@@ -113,6 +120,7 @@ def scene(tmp_path: Path, haex_add_helpers, monkeypatch, git_binary: str) -> Sim
 
     return SimpleNamespace(
         consumer=consumer,
+        state_root=state_root,
         add=add,
         remove=remove,
         publish=publish,
@@ -394,9 +402,12 @@ def test_an_interrupted_analysis_keeps_the_answers_given_and_asks_only_the_rest(
 
 
 def test_an_unusable_model_answer_stops_the_analysis_and_changes_nothing(
-    scene: SimpleNamespace, stub_check: StubCheck
+    scene: SimpleNamespace,
+    stub_check: StubCheck,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assert scene.add(f"{_TABS},{_SPACES}") == 0
+    migrate_decisions_for_test(scene.consumer, scene.state_root, monkeypatch)
     before = scene.snapshot()
 
     def unusable(_fragments):
