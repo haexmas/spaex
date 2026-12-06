@@ -1,5 +1,31 @@
 # Changelog
 
+## [7.0.0](https://github.com/haexmas/spaex/compare/v6.0.1...v7.0.0) (2026-12-06)
+
+
+### ⚠ BREAKING CHANGES
+
+* **behavior:** `spaex constitution build --force` is removed; use `spaex analyze --all`. An install no longer stops at a finding (exit 21 now comes from `spaex analyze`). `spaex analyze` writes `.spaex/decisions.json` in schema version 2, which spaex 6.0 refuses. The JSON output of `spaex status` moves to `format_version` 3.
+
+### Features
+
+* **behavior:** analyze the constitution as its own step ([22d3f74](https://github.com/haexmas/spaex/commit/22d3f748f60ec164032a3dac5375f452f1fa2f5a))
+
+
+### Bug Fixes
+
+* **behavior:** address analysis review findings ([1e5cdb1](https://github.com/haexmas/spaex/commit/1e5cdb18b1c0415d619ee0a207011de80da56826))
+* **behavior:** satisfy lint after CLI split ([ad13873](https://github.com/haexmas/spaex/commit/ad138733440e5577a5996b10b10b3ff77fdc88d6))
+
+
+### Documentation
+
+* **spec-032:** break the analysis feature into tasks ([a55d556](https://github.com/haexmas/spaex/commit/a55d5566c72acdc5c003bbc18ef09157ddbf409f))
+* **spec-032:** plan the analysis as its own step ([4322710](https://github.com/haexmas/spaex/commit/4322710c1f4e8948110e06050cbceeb58ef95672))
+* **spec-032:** specify constitution analysis as its own step ([cbc113b](https://github.com/haexmas/spaex/commit/cbc113b24c61a7bfbb5b5575a7dde3419639def1))
+* **spec-033:** clarify priority and size reporting ([f4375f4](https://github.com/haexmas/spaex/commit/f4375f4d085d4410cc9027a7d7541a814cc03277))
+* **spec-033:** specify keeping the composed constitution small ([c60bfa4](https://github.com/haexmas/spaex/commit/c60bfa48c58bfe474237f1e0f7e75d233d44202b))
+
 ## [6.0.1](https://github.com/haexmas/spaex/compare/v6.0.0...v6.0.1) (2026-12-06)
 
 
