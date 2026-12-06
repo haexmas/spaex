@@ -123,7 +123,7 @@ def test_install_cli_output_is_streamed(monkeypatch, tmp_path) -> None:
         calls.update(kwargs)
         return Completed()
 
-    monkeypatch.setattr("spaex.integrations.speckit.subprocess.run", fake_run)
+    monkeypatch.setattr("spaex.integrations.speckit_cli.subprocess.run", fake_run)
     run_cli(
         ["specify", "integration", "install", "codex"],
         repo_root=tmp_path,
