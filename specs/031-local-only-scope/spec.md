@@ -10,7 +10,7 @@
 
 ## Why this is deferred
 
-The operator's need (personal molecules in a team repository) can be met today without any change to spaex, at the price of one visible line in the team's ignore file. Verified on 2026-12-06 with the released CLI:
+The operator's need (personal molecules in a team repository) can be met today without any change to spaex, at the price of one visible line in the team's ignore file. Verified on 2026-12-06 with spaex 5.4.2 and with the source of 6.0.0:
 
 1. Add `.spaex/` to the repository's committed `.gitignore` (and `graphify-out/` when the graphify molecule is wanted).
 2. Create a placeholder project manifest with an empty adoption list. The line from step 1 hides it.
