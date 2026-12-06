@@ -9,20 +9,15 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
-import shutil
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from spaex.behavior import bootstrap
 from spaex.behavior import orchestrate as behavior_orchestrate
 from spaex.behavior import render as behavior_render
 from spaex.behavior import state as behavior_state
-from spaex.behavior.composer.invoke import COMPOSER_LOG_ENV, DEFAULT_COMPOSER_LOG
-from spaex.behavior.decisions import DECISIONS_FILENAME
 from spaex.behavior.fragment import (
     PROJECT_SCOPE,
     BehaviorFragment,
@@ -77,13 +72,12 @@ def run_constitution_build(args: argparse.Namespace) -> int:
     Renders `.spaex/constitution.md` from the current fragments and the
     persisted decisions, standing in for the behavior-harness slice of a full
     `spaex install` (no Spec 008 `constitution.md`/hooks/`install.lock`
-    publish here). The check runs only when no completed one covers the
-    current fragments; `--force` reruns it, and `--check` compares the file
-    with a fresh render and the check state without ever calling the model.
+    publish here). No model is called (Spec 032): `--check` compares the file
+    with a fresh render and reports fragments that are not analyzed and
+    contradictions that are open; `spaex analyze` is what analyzes.
     """
     repo_root = Path(args.repo_root).resolve()
     state_root = default_state_root()
-    force = bool(getattr(args, "force", False))
     check_only = bool(getattr(args, "check_only", False))
 
     manifest = _load_consumer_manifest(repo_root)
@@ -92,13 +86,6 @@ def run_constitution_build(args: argparse.Namespace) -> int:
     )
     _contributions, resolved = resolve_install_inputs(manifest, state_root)
 
-    if check_only and force:
-        return _force_check_build(
-            repo_root=repo_root,
-            state_root=state_root,
-            resolved=resolved,
-            project_local=project_local,
-        )
     if check_only:
         return _check_build(
             repo_root=repo_root,
@@ -112,7 +99,6 @@ def run_constitution_build(args: argparse.Namespace) -> int:
         state_root=state_root,
         resolved=resolved,
         project_local=project_local,
-        force_check=force,
     )
     _report_constitution_build(outcome)
     return exit_codes.SUCCESS
@@ -122,7 +108,6 @@ _CHECK_MESSAGES = {
     "missing": "is missing",
     "version": "is format version 1 (out of date)",
     "out-of-date": "differs from a fresh render of the fragments and decisions",
-    "unchecked": "is current, but no completed contradiction check covers these fragments",
 }
 
 
@@ -133,11 +118,11 @@ def _check_build(
     resolved: Sequence[ResolvedMolecule],
     project_local: Sequence[BehaviorFragment],
 ) -> int:
-    """`--check` without `--force`: compare the file with a fresh render.
+    """`--check`: compare the file with a fresh render and the analysis state.
 
     Never invokes the model (contracts/cli-surface-delta.md): the expected
-    text is a pure function of the fragments and the valid decisions, and the
-    check state is read from `decisions.json`.
+    text is a pure function of the fragments and the valid decisions, and what
+    is analyzed and what is open is read from `decisions.json`.
     """
     assessment = behavior_orchestrate.current_assessment(
         repo_root=repo_root,
@@ -172,6 +157,25 @@ def _check_build(
             "spaex constitution build --check: .spaex/constitution.md is current\n"
         )
         return exit_codes.SUCCESS
+    if diagnosis == "unanalyzed":
+        sys.stdout.write(
+            "spaex constitution build --check: .spaex/constitution.md is current, but "
+            f"{len(assessment.unanalyzed)} fragment(s) are not analyzed "
+            f"({', '.join(assessment.unanalyzed)}); run `spaex analyze`\n"
+        )
+        return 1
+    if diagnosis == "open-contradiction":
+        sys.stdout.write(
+            "spaex constitution build --check: .spaex/constitution.md is current, but "
+            f"{len(assessment.open_contradictions)} contradiction(s) are open:\n"
+        )
+        for finding in assessment.open_contradictions:
+            sys.stdout.write(
+                f"  {finding.summary} "
+                f"({', '.join(ref.scoped_id for ref in finding.passages)})\n"
+            )
+        sys.stdout.write("run `spaex analyze` in a terminal to decide them\n")
+        return 1
     sys.stdout.write(
         f"spaex constitution build --check: .spaex/constitution.md "
         f"{_CHECK_MESSAGES[diagnosis]}; run `spaex install` or "
@@ -180,139 +184,16 @@ def _check_build(
     return 1
 
 
-def _force_check_build(
-    *,
-    repo_root: Path,
-    state_root: Path,
-    resolved: Sequence[ResolvedMolecule],
-    project_local: Sequence[BehaviorFragment],
-) -> int:
-    """`--force --check`: an explicit fresh comparison. Reruns the check via
-    `force_check=True`, then reports whether the freshly rendered
-    `.spaex/constitution.md` matches what was already on disk.
-
-    `--check` never mutates the repository, even combined with `--force`:
-    a CI-verification flag that silently rewrites a committed file on
-    drift would be a footgun (the classic lockfile-drift-check pattern is
-    always read-only). Any change from the fresh rebuild is reverted
-    before returning; only the exit code reports drift.
-    """
-    spaex_md_path = composed_constitution_path(repo_root)
-    with TemporaryDirectory(prefix=".spaex-force-check-", dir=repo_root) as temp_dir:
-        snapshots = _snapshot_managed_artifacts(repo_root, Path(temp_dir))
-        before = spaex_md_path.read_bytes() if spaex_md_path.exists() else None
-        try:
-            behavior_orchestrate.run(
-                repo_root=repo_root,
-                state_root=state_root,
-                resolved=resolved,
-                project_local=project_local,
-                force_check=True,
-            )
-            after = spaex_md_path.read_bytes() if spaex_md_path.exists() else None
-            matches = before == after
-        finally:
-            _restore_managed_artifacts(snapshots)
-
-    if matches:
-        sys.stdout.write(
-            "spaex constitution build --force --check: a fresh check and render "
-            "match the committed .spaex/constitution.md\n"
-        )
-        return exit_codes.SUCCESS
-    sys.stdout.write(
-        "spaex constitution build --force --check: a fresh check and render "
-        "produced different output; .spaex/constitution.md left unchanged "
-        "(rerun `spaex constitution build --force` to persist it)\n"
-    )
-    return 1
-
-
-@dataclass(frozen=True)
-class _ManagedArtifactSnapshot:
-    """One managed path and its copy captured before a check-only rebuild."""
-
-    path: Path
-    backup: Path | None
-    is_directory: bool = False
-
-
-def _snapshot_managed_artifacts(
-    repo_root: Path, snapshot_root: Path
-) -> tuple[_ManagedArtifactSnapshot, ...]:
-    """Capture all behavior artifacts, including paths that are absent."""
-    snapshots: list[_ManagedArtifactSnapshot] = []
-    for index, path in enumerate(_managed_artifact_paths(repo_root)):
-        if not os.path.lexists(path):
-            snapshots.append(_ManagedArtifactSnapshot(path=path, backup=None))
-            continue
-        backup = snapshot_root / str(index)
-        if path.is_dir() and not path.is_symlink():
-            shutil.copytree(path, backup)
-            snapshots.append(
-                _ManagedArtifactSnapshot(path=path, backup=backup, is_directory=True)
-            )
-        else:
-            shutil.copy2(path, backup, follow_symlinks=False)
-            snapshots.append(_ManagedArtifactSnapshot(path=path, backup=backup))
-    return tuple(snapshots)
-
-
-def _restore_managed_artifacts(
-    snapshots: Sequence[_ManagedArtifactSnapshot],
-) -> None:
-    """Restore every captured path after a check-only rebuild."""
-    for snapshot in snapshots:
-        _remove_artifact(snapshot.path)
-        if snapshot.backup is None:
-            continue
-        snapshot.path.parent.mkdir(parents=True, exist_ok=True)
-        if snapshot.is_directory:
-            shutil.copytree(snapshot.backup, snapshot.path)
-        else:
-            shutil.copy2(snapshot.backup, snapshot.path, follow_symlinks=False)
-
-
-def _remove_artifact(path: Path) -> None:
-    """Remove a file, symlink, or directory before restoring its snapshot."""
-    if not os.path.lexists(path):
-        return
-    if path.is_dir() and not path.is_symlink():
-        shutil.rmtree(path)
-    else:
-        path.unlink()
-
-
-def _managed_artifact_paths(repo_root: Path) -> tuple[Path, ...]:
-    """Return every repository artifact that a Composer build can mutate."""
-    spaex_dir = repo_root / behavior_orchestrate.SPAEX_DIR
-    paths = [
-        composed_constitution_path(repo_root),
-        spaex_dir / behavior_orchestrate.CONSTITUTION_D_DIRNAME,
-        spaex_dir / DECISIONS_FILENAME,
-        *(spaex_dir / name for name in behavior_orchestrate.LEGACY_FILENAMES),
-        spaex_dir / behavior_orchestrate.STAGING_DIRNAME,
-        spaex_dir / behavior_orchestrate.PREV_DIRNAME,
-    ]
-    raw_log_path = os.environ.get(COMPOSER_LOG_ENV)
-    if raw_log_path:
-        log_path = Path(raw_log_path)
-        if not log_path.is_absolute():
-            log_path = Path.cwd() / log_path
-    else:
-        log_path = repo_root / DEFAULT_COMPOSER_LOG
-    if log_path not in paths:
-        paths.append(log_path)
-    return tuple(paths)
 
 
 def _report_constitution_build(outcome: behavior_orchestrate.BehaviorOutcome) -> None:
-    if outcome.published and not outcome.skipped_check:
+    if outcome.published and outcome.unanalyzed_count:
         sys.stdout.write(
             f"composed .spaex/constitution.md ({outcome.fragment_count} fragment(s), "
             f"{outcome.decision_count} decision(s))\n"
         )
-    elif outcome.skipped_check:
+        sys.stdout.write(behavior_orchestrate.unanalyzed_hint(outcome))
+    elif outcome.published:
         sys.stdout.write(
             f"reused .spaex/constitution.md ({outcome.fragment_count} fragment(s), "
             "fragments and decisions unchanged, no check needed)\n"

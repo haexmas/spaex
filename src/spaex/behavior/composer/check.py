@@ -66,6 +66,9 @@ class CheckInput:
     """Payload of one check call: the fragments to compare, as numbered lines."""
 
     fragments: tuple[BehaviorFragment, ...]
+    #: Scoped ids of the fragments that are new or changed (Spec 032). `None`
+    #: sends no marker: every fragment is compared with every other.
+    changed: frozenset[str] | None = None
 
     def to_json(self) -> str:
         payload: dict[str, Any] = {
@@ -78,6 +81,11 @@ class CheckInput:
                     "body": "\n".join(
                         f"{number}: {text}"
                         for number, text in enumerate(canonical_lines(fragment.body), start=1)
+                    ),
+                    **(
+                        {"changed": fragment.scoped_id in self.changed}
+                        if self.changed is not None
+                        else {}
                     ),
                 }
                 for fragment in sorted(self.fragments, key=lambda f: f.scoped_id)
@@ -223,6 +231,7 @@ def check_fragments(
     max_bytes: int = DEFAULT_MAX_BYTES,
     max_workers: int = 4,
     prompt_text: str | None = None,
+    changed: frozenset[str] | None = None,
 ) -> tuple[Finding, ...]:
     """Check all fragments: one call, or every group and every pair of groups.
 
@@ -231,29 +240,34 @@ def check_fragments(
     group and pair is checked. One runtime is chosen once and used for every
     call (spec 026 FR-011).
     Findings are merged by key and sorted by first passage.
+
+    With `changed` (Spec 032) the fragments are marked as changed or not, and a
+    group or pair of groups without a changed fragment is not sent at all.
     """
     options = options or InvokeOptions()
     ordered = tuple(sorted(fragments, key=lambda f: f.scoped_id))
-    if len(CheckInput(fragments=ordered).to_json().encode("utf-8")) <= max_bytes:
+    if len(CheckInput(fragments=ordered, changed=changed).to_json().encode("utf-8")) <= max_bytes:
         return run_check(
-            CheckInput(fragments=ordered),
+            CheckInput(fragments=ordered, changed=changed),
             repo_root=repo_root,
             options=options,
             prompt_text=prompt_text,
         )
 
-    groups = _group_fragments(ordered, max_bytes)
+    groups = _group_fragments(ordered, max_bytes, changed)
     runtime = resolve_runtime_name(options)
     pinned = replace(options, resolved_runtime_name=runtime)
     jobs = iter(
-        chain(
+        (step, group)
+        for step, group in chain(
             ((f"check-g{i + 1}", group) for i, group in enumerate(groups)),
             (
                 (f"check-g{i + 1}-g{j + 1}", groups[i] + groups[j])
                 for i in range(len(groups))
                 for j in range(i + 1, len(groups))
             ),
-        ),
+        )
+        if changed is None or any(fragment.scoped_id in changed for fragment in group)
     )
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         pending: dict[Future[tuple[Finding, ...]], str] = {}
@@ -263,7 +277,7 @@ def check_fragments(
                 step, group = next(jobs)
             except StopIteration:
                 break
-            payload = CheckInput(fragments=group)
+            payload = CheckInput(fragments=group, changed=changed)
             size = len(payload.to_json().encode("utf-8"))
             if size > max_bytes:
                 raise_for(
@@ -302,7 +316,7 @@ def check_fragments(
                     step, group = next(jobs)
                 except StopIteration:
                     continue
-                payload = CheckInput(fragments=group)
+                payload = CheckInput(fragments=group, changed=changed)
                 size = len(payload.to_json().encode("utf-8"))
                 if size > max_bytes:
                     for queued in pending:
@@ -336,13 +350,20 @@ def check_fragments(
 
 
 def _group_fragments(
-    fragments: Sequence[BehaviorFragment], max_bytes: int
+    fragments: Sequence[BehaviorFragment],
+    max_bytes: int,
+    changed: frozenset[str] | None = None,
 ) -> list[tuple[BehaviorFragment, ...]]:
+    """Groups in which every group and every pair of groups fits `max_bytes`.
+
+    Sizes are those of the payloads that are sent, so they include the
+    `changed` marker when there is one.
+    """
     if max_bytes < 1:
         raise ValueError("max_bytes must be positive")
     groups = [[fragment] for fragment in sorted(fragments, key=lambda f: f.scoped_id)]
     for group in groups:
-        size = len(CheckInput(fragments=tuple(group)).to_json().encode("utf-8"))
+        size = len(CheckInput(fragments=tuple(group), changed=changed).to_json().encode("utf-8"))
         if size > max_bytes:
             raise_for(
                 ComposerFailureCategory.INVALID_OUTPUT,
@@ -354,7 +375,7 @@ def _group_fragments(
     while index + 1 < len(groups):
         candidate = groups[index] + groups[index + 1]
         candidate_size = len(
-            CheckInput(fragments=tuple(candidate)).to_json().encode("utf-8")
+            CheckInput(fragments=tuple(candidate), changed=changed).to_json().encode("utf-8")
         )
         fits = candidate_size <= max_bytes
         if fits:
@@ -362,7 +383,7 @@ def _group_fragments(
                 if other_index in (index, index + 1):
                     continue
                 pair_size = len(
-                    CheckInput(fragments=tuple(candidate + other))
+                    CheckInput(fragments=tuple(candidate + other), changed=changed)
                     .to_json()
                     .encode("utf-8")
                 )
@@ -377,7 +398,7 @@ def _group_fragments(
     for left in range(len(groups)):
         for right in range(left + 1, len(groups)):
             size = len(
-                CheckInput(fragments=tuple(groups[left] + groups[right]))
+                CheckInput(fragments=tuple(groups[left] + groups[right]), changed=changed)
                 .to_json()
                 .encode("utf-8")
             )

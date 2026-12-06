@@ -82,25 +82,23 @@ def _build_parser() -> argparse.ArgumentParser:
     build = constitution_sub.add_parser(
         "build",
         help=(
-            "build .spaex/constitution.md; reuse matching output unless --force, which "
-            "guarantees Composer invocation (Spec 023)"
+            "build .spaex/constitution.md from the fragments and the stored decisions; "
+            "never calls a model (analysis is `spaex analyze`)"
         ),
-    )
-    build.add_argument(
-        "--force",
-        action="store_true",
-        help="rerun the Composer even when fingerprints already match",
     )
     build.add_argument(
         "--check",
         dest="check_only",
         action="store_true",
         help=(
-            "exit 0 if .spaex/constitution.md matches the current fingerprints, "
-            "non-zero otherwise; never invokes the Composer unless "
-            "combined with --force"
+            "exit 0 if .spaex/constitution.md matches a fresh render, every fragment "
+            "is analyzed and no contradiction is open; never calls a model"
         ),
     )
+
+    from spaex.cli import analyze as analyze_cli
+
+    analyze_cli.add_parser(subparsers)
 
     trace = constitution_sub.add_parser(
         "trace",
@@ -312,6 +310,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             from spaex.cli import install as install_cli
 
             return install_cli.run(args)
+        if args.command == "analyze":
+            from spaex.cli import analyze as analyze_cli
+
+            return analyze_cli.run(args)
         if args.command == "status":
             from spaex.cli import status as status_cli
 

@@ -1,5 +1,7 @@
 # Contract: the contradiction and duplicate check
 
+> **Changed by spec 032**: see [`../../032-constitution-analyze/contracts/analysis-interface.md`](../../032-constitution-analyze/contracts/analysis-interface.md).
+
 Replaces [023 `composer-interface.md`](../../023-behavior-harness/contracts/composer-interface.md) and the 026 batch/merge interface.
 
 ## Input (JSON, to the runtime on stdin together with `CHECK_PROMPT`)

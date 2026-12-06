@@ -1,5 +1,7 @@
 # Contract: CLI surface changes (delta to 023 `cli-surface.md`)
 
+> **Changed by spec 032**: see [`../../032-constitution-analyze/contracts/cli-surface-delta.md`](../../032-constitution-analyze/contracts/cli-surface-delta.md).
+
 ## `spaex install`
 
 - Never writes a constitution that was not checked (check state in `decisions.json` matches the fragments), and never writes while a finding is undecided.

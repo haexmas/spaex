@@ -1,5 +1,7 @@
 # Contract: `.spaex/decisions.json`
 
+> **Changed by spec 032**: see [`../../032-constitution-analyze/contracts/decisions-schema-v2.md`](../../032-constitution-analyze/contracts/decisions-schema-v2.md).
+
 Committed, next to `.spaex/constitution.md`; the local overlay uses `.spaex/local/decisions.json`. Not edited by hand.
 
 ```json

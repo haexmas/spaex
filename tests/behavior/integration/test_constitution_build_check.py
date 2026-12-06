@@ -15,7 +15,6 @@ adopted by a consumer via `spaex add`, with the check stubbed (`stub_check`).
 
 from __future__ import annotations
 
-import io
 import json
 import shutil
 import subprocess
@@ -24,12 +23,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from spaex.behavior.decisions import Choice
 from spaex.cli import add as add_cli
 from spaex.cli.main import main
 from spaex.git.cache import clone_dir
 
-from ..conftest import Operator, StubCheck, make_finding
+from ..conftest import StubCheck, make_finding, run_analyze
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git binary required")
 
@@ -155,56 +153,6 @@ def _bump_consumer_revision(consumer: Path, revision: str) -> None:
     manifest_path.write_text(json.dumps(data, indent=2))
 
 
-def _seed_check_artifacts(consumer: Path) -> None:
-    """Plant every mutable behavior artifact with sentinel content."""
-    spaex_dir = consumer / ".spaex"
-    (spaex_dir / "constitution.d").mkdir(parents=True, exist_ok=True)
-    (spaex_dir / "constitution.d" / "legacy.md").write_text(
-        "legacy constitution fragment\n", encoding="utf-8"
-    )
-    (spaex_dir / ".constitution.d.staging").mkdir(parents=True, exist_ok=True)
-    (spaex_dir / ".constitution.d.staging" / "sentinel").write_text(
-        "staging sentinel\n", encoding="utf-8"
-    )
-    (spaex_dir / ".constitution.d.prev").mkdir(parents=True, exist_ok=True)
-    (spaex_dir / ".constitution.d.prev" / "sentinel").write_text(
-        "previous sentinel\n", encoding="utf-8"
-    )
-    (spaex_dir / "clarifications.json").write_text(
-        '{"schema_version": 1, "clarifications": {}}\n', encoding="utf-8"
-    )
-    (spaex_dir / ".stale").write_text("stale sentinel\n", encoding="utf-8")
-    (spaex_dir / "composer.log").write_text("composer sentinel\n", encoding="utf-8")
-
-
-def _snapshot_check_artifacts(consumer: Path) -> dict[str, object]:
-    """Read check-managed files and directory contents for byte comparison."""
-    roots = (
-        ".spaex/constitution.md",
-        ".spaex/constitution.d",
-        ".spaex/decisions.json",
-        ".spaex/clarifications.json",
-        ".spaex/.stale",
-        ".spaex/.constitution.d.staging",
-        ".spaex/.constitution.d.prev",
-        ".spaex/composer.log",
-    )
-    snapshot: dict[str, object] = {}
-    for relative in roots:
-        path = consumer / relative
-        if not path.exists():
-            snapshot[relative] = None
-        elif path.is_dir():
-            snapshot[relative] = {
-                str(child.relative_to(path)): child.read_bytes()
-                for child in sorted(path.rglob("*"))
-                if child.is_file()
-            }
-        else:
-            snapshot[relative] = path.read_bytes()
-    return snapshot
-
-
 def _run_add(
     consumer: Path,
     state_root: Path,
@@ -251,12 +199,18 @@ def _contradiction(stub: StubCheck) -> None:
     ]
 
 
+def _analyze(consumer, state_root, monkeypatch, **flags) -> int:
+    return run_analyze(consumer, state_root, monkeypatch, **flags)
+
+
 def test_check_reports_current_and_never_calls_the_model(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_check: StubCheck, capsys
 ) -> None:
     _, canonical, head, state_root = _publish_molecule(tmp_path)
     consumer = _make_consumer(tmp_path)
     _install(consumer, state_root, monkeypatch, canonical, head)
+    assert stub_check.calls == 0, "an install calls no model"
+    assert _analyze(consumer, state_root, monkeypatch) == 0
     assert stub_check.calls == 1
 
     scratch = consumer / ".spaex" / ".constitution.d.staging" / "sentinel"
@@ -277,6 +231,7 @@ def test_check_reports_out_of_date_without_calling_the_model(
     working, canonical, head, state_root = _publish_molecule(tmp_path)
     consumer = _make_consumer(tmp_path)
     _install(consumer, state_root, monkeypatch, canonical, head)
+    assert _analyze(consumer, state_root, monkeypatch) == 0
     before = (consumer / ".spaex/constitution.md").read_bytes()
 
     new_head = _commit_fragment_change(working, state_root, modality="SHOULD")
@@ -290,19 +245,39 @@ def test_check_reports_out_of_date_without_calling_the_model(
     assert (consumer / ".spaex/constitution.md").read_bytes() == before
 
 
-def test_check_reports_an_unchecked_fragment_change(
+def test_check_names_the_fragments_that_were_not_analyzed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_check: StubCheck, capsys
 ) -> None:
-    """A file that equals the fresh render but whose fragments were never checked."""
+    """A file that equals the fresh render but whose fragments were never analyzed."""
     _, canonical, head, state_root = _publish_molecule(tmp_path)
     consumer = _make_consumer(tmp_path)
     _install(consumer, state_root, monkeypatch, canonical, head)
-    (consumer / ".spaex/decisions.json").unlink()
     capsys.readouterr()
 
     rc = _run_constitution_build(consumer, state_root, monkeypatch, "--check")
     assert rc == 1
-    assert "no completed contradiction check covers these fragments" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "2 fragment(s) are not analyzed" in out
+    assert f"{_MOL}/ledger-audit, {_MOL}/ledger-routing" in out
+    assert "run `spaex analyze`" in out
+    assert stub_check.calls == 0
+
+
+def test_check_names_an_open_contradiction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_check: StubCheck, capsys
+) -> None:
+    _, canonical, head, state_root = _publish_molecule(tmp_path)
+    consumer = _make_consumer(tmp_path)
+    _install(consumer, state_root, monkeypatch, canonical, head)
+    _contradiction(stub_check)
+    assert _analyze(consumer, state_root, monkeypatch) == 21, "nobody at the terminal"
+    capsys.readouterr()
+
+    rc = _run_constitution_build(consumer, state_root, monkeypatch, "--check")
+    assert rc == 1
+    out = capsys.readouterr().out
+    assert "1 contradiction(s) are open" in out
+    assert f"{_MOL}/ledger-routing, {_MOL}/ledger-audit" in out
     assert stub_check.calls == 1
 
 
@@ -329,10 +304,10 @@ def test_check_reports_a_missing_file_and_a_version_1_file(
     path.unlink()
     assert _run_constitution_build(consumer, state_root, monkeypatch, "--check") == 1
     assert "is missing" in capsys.readouterr().out
-    assert stub_check.calls == 1
+    assert stub_check.calls == 0
 
 
-def test_plain_build_skips_the_check_when_one_covers_the_fragments(
+def test_plain_build_never_calls_the_model(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_check: StubCheck
 ) -> None:
     _, canonical, head, state_root = _publish_molecule(tmp_path)
@@ -341,18 +316,19 @@ def test_plain_build_skips_the_check_when_one_covers_the_fragments(
     before = (consumer / ".spaex/constitution.md").read_bytes()
 
     assert _run_constitution_build(consumer, state_root, monkeypatch) == 0
-    assert stub_check.calls == 1, "a plain rebuild must not repeat a completed check"
+    assert stub_check.calls == 0
     assert (consumer / ".spaex/constitution.md").read_bytes() == before
 
 
-def test_plain_build_rerenders_a_provenance_change_without_a_new_check(
+def test_a_provenance_change_is_rerendered_and_stays_analyzed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_check: StubCheck
 ) -> None:
     """The atom source is not part of what the model compares, but it is part of the
-    fragment fingerprint in the header: the file changes, the check is not repeated."""
+    fragment fingerprint in the header: the file changes, the fragment stays analyzed."""
     working, canonical, head, state_root = _publish_molecule(tmp_path)
     consumer = _make_consumer(tmp_path)
     _install(consumer, state_root, monkeypatch, canonical, head)
+    assert _analyze(consumer, state_root, monkeypatch) == 0
     before = (consumer / ".spaex/constitution.md").read_text()
 
     new_head = _commit_fragment_change(working, state_root, atom_source="pkg.ledger-renamed")
@@ -367,30 +343,38 @@ def test_plain_build_rerenders_a_provenance_change_without_a_new_check(
     assert _run_constitution_build(consumer, state_root, monkeypatch, "--check") == 0
 
 
-def test_plain_build_checks_again_when_the_modality_changed(
+def test_a_changed_modality_is_rendered_at_once_and_analyzed_on_request(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_check: StubCheck
 ) -> None:
-    """The declared modality is part of what the model compares, so it is checked again."""
+    """The declared modality is part of what the model compares, so the fragment
+    counts as not analyzed, and only that fragment."""
     working, canonical, head, state_root = _publish_molecule(tmp_path)
     consumer = _make_consumer(tmp_path)
     _install(consumer, state_root, monkeypatch, canonical, head)
+    assert _analyze(consumer, state_root, monkeypatch) == 0
 
     new_head = _commit_fragment_change(working, state_root, modality="SHOULD")
     _bump_consumer_revision(consumer, new_head)
 
     assert _run_constitution_build(consumer, state_root, monkeypatch) == 0
-    assert stub_check.calls == 2
+    assert stub_check.calls == 1, "building calls no model"
     text = (consumer / ".spaex/constitution.md").read_text()
     assert f'<!-- spaex-fragment id="{_MOL}/ledger-routing" modality="SHOULD" -->' in text
+    assert _run_constitution_build(consumer, state_root, monkeypatch, "--check") == 1
+
+    assert _analyze(consumer, state_root, monkeypatch) == 0
+    assert stub_check.calls == 2
+    assert stub_check.changed[-1] == (f"{_MOL}/ledger-routing",)
     assert _run_constitution_build(consumer, state_root, monkeypatch, "--check") == 0
 
 
-def test_plain_build_checks_again_when_a_body_changed(
+def test_a_changed_body_is_rendered_at_once_and_analyzed_on_request(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_check: StubCheck
 ) -> None:
     working, canonical, head, state_root = _publish_molecule(tmp_path)
     consumer = _make_consumer(tmp_path)
     _install(consumer, state_root, monkeypatch, canonical, head)
+    assert _analyze(consumer, state_root, monkeypatch) == 0
 
     new_head = _commit_fragment_change(
         working, state_root, body="**MUST** route billing through the ledger and log it.\n"
@@ -398,79 +382,37 @@ def test_plain_build_checks_again_when_a_body_changed(
     _bump_consumer_revision(consumer, new_head)
 
     assert _run_constitution_build(consumer, state_root, monkeypatch) == 0
-    assert stub_check.calls == 2
+    assert stub_check.calls == 1
     assert "log it" in (consumer / ".spaex/constitution.md").read_text()
+    assert _analyze(consumer, state_root, monkeypatch) == 0
+    assert stub_check.calls == 2
     assert _run_constitution_build(consumer, state_root, monkeypatch, "--check") == 0
     assert stub_check.calls == 2
 
 
-def test_force_checks_again_even_when_current(
+def test_analyze_all_calls_the_model_even_when_everything_is_analyzed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_check: StubCheck
 ) -> None:
     _, canonical, head, state_root = _publish_molecule(tmp_path)
     consumer = _make_consumer(tmp_path)
     _install(consumer, state_root, monkeypatch, canonical, head)
-    assert stub_check.calls == 1
+    assert _analyze(consumer, state_root, monkeypatch) == 0
+    assert _analyze(consumer, state_root, monkeypatch) == 0
+    assert stub_check.calls == 1, "nothing changed, so no second call"
 
-    assert _run_constitution_build(consumer, state_root, monkeypatch, "--force") == 0
-    assert stub_check.calls == 2, "--force must run the check even when the state matches"
+    assert _analyze(consumer, state_root, monkeypatch, analyze_all=True) == 0
+    assert stub_check.calls == 2
+    assert len(stub_check.changed[-1]) == 2, "every fragment is treated as changed"
 
 
-def test_force_check_matches_when_nothing_changed(
+def test_build_no_longer_takes_force(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_check: StubCheck
 ) -> None:
+    """Spec 032: running the model step again is `spaex analyze --all`."""
     _, canonical, head, state_root = _publish_molecule(tmp_path)
     consumer = _make_consumer(tmp_path)
     _install(consumer, state_root, monkeypatch, canonical, head)
-    before = (consumer / ".spaex/constitution.md").read_bytes()
-    _seed_check_artifacts(consumer)
-    artifacts_before = _snapshot_check_artifacts(consumer)
 
-    rc = _run_constitution_build(consumer, state_root, monkeypatch, "--force", "--check")
-    assert rc == 0, "a fresh check that finds nothing reproduces the committed file"
-    assert stub_check.calls == 2, "--force --check must run the check for real"
-    assert (consumer / ".spaex/constitution.md").read_bytes() == before
-    assert _snapshot_check_artifacts(consumer) == artifacts_before
-
-
-def test_force_check_reports_drift_when_a_fresh_check_finds_something(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    stub_check: StubCheck,
-    operator: Operator,
-) -> None:
-    """The committed file has no exclusion; a fresh check reports a contradiction and the
-    operator keeps one passage, so the fresh render differs. Nothing is persisted."""
-    _, canonical, head, state_root = _publish_molecule(tmp_path)
-    consumer = _make_consumer(tmp_path)
-    _install(consumer, state_root, monkeypatch, canonical, head)
-    before = (consumer / ".spaex/constitution.md").read_bytes()
-    _seed_check_artifacts(consumer)
-    artifacts_before = _snapshot_check_artifacts(consumer)
-
-    _contradiction(stub_check)
-    operator.default = Choice(kind="keep", kept=0)
-    rc = _run_constitution_build(consumer, state_root, monkeypatch, "--force", "--check")
-    assert rc == 1, "drift between the fresh result and the committed file is reported"
-    assert len(operator.asked) == 1
-    assert (consumer / ".spaex/constitution.md").read_bytes() == before, (
-        "--check must never persist a rebuild, even combined with --force"
-    )
-    assert _snapshot_check_artifacts(consumer) == artifacts_before
-
-
-def test_force_check_refuses_to_decide_without_an_operator(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_check: StubCheck
-) -> None:
-    """Without the `operator` stand-in the real prompt runs and refuses on a non-TTY."""
-    _, canonical, head, state_root = _publish_molecule(tmp_path)
-    consumer = _make_consumer(tmp_path)
-    _install(consumer, state_root, monkeypatch, canonical, head)
-    _seed_check_artifacts(consumer)
-    artifacts_before = _snapshot_check_artifacts(consumer)
-
-    _contradiction(stub_check)
-    monkeypatch.setattr("sys.stdin", io.StringIO(""))
-    rc = _run_constitution_build(consumer, state_root, monkeypatch, "--force", "--check")
-    assert rc == 21
-    assert _snapshot_check_artifacts(consumer) == artifacts_before
+    with pytest.raises(SystemExit) as refused:
+        _run_constitution_build(consumer, state_root, monkeypatch, "--force")
+    assert refused.value.code == 2

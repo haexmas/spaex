@@ -8,12 +8,10 @@ from pathlib import Path
 import pytest
 
 from spaex.behavior import orchestrate
-from spaex.behavior.composer.failure import ComposerFailureCategory, raise_for
 from spaex.behavior.decisions import DecisionStore
 from spaex.behavior.fragment import PROJECT_SCOPE, BehaviorFragment
-from spaex.util.errors import HaexError
 
-from ..conftest import Operator, StubCheck
+from ..conftest import StubCheck
 
 OLD_FILES = {
     "constitution.md": "old composed",
@@ -150,8 +148,8 @@ def _snapshot(root: Path) -> dict[str, str]:
     }
 
 
-def test_run_publishes_fragments_text_and_decisions_in_one_go(
-    tmp_path: Path, stub_check: StubCheck, operator: Operator
+def test_run_publishes_fragments_text_and_decisions_in_one_go_without_a_model_call(
+    tmp_path: Path, stub_check: StubCheck
 ) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -166,45 +164,10 @@ def test_run_publishes_fragments_text_and_decisions_in_one_go(
     )
 
     assert outcome.published and outcome.fragment_count == 2
-    assert outcome.skipped_check is False
-    assert stub_check.calls == 1
+    assert outcome.unanalyzed_count == 2
+    assert stub_check.calls == 0
     text = (repo / ".spaex" / "constitution.md").read_text(encoding="utf-8")
     assert "first rule\n" in text and "second rule\n" in text
     assert (repo / ".spaex" / "decisions.json").exists()
     assert not (repo / ".spaex" / "clarifications.json").exists()
     assert (repo / ".spaex" / "constitution.d" / PROJECT_SCOPE / "one.md").exists()
-
-
-def test_run_leaves_every_file_unchanged_when_the_check_fails(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operator: Operator
-) -> None:
-    repo = tmp_path / "repo"
-    spaex_dir = repo / ".spaex"
-    (spaex_dir / "constitution.d").mkdir(parents=True)
-    (spaex_dir / "constitution.d" / "old.md").write_text("old fragment", encoding="utf-8")
-    for name, text in OLD_FILES.items():
-        (spaex_dir / name).write_text(text, encoding="utf-8")
-    (spaex_dir / "decisions.json").write_text(
-        '{"schema_version": 1, "decisions": {}}\n', encoding="utf-8"
-    )
-    before = _snapshot(spaex_dir)
-
-    def failing_check(*_args: object, **_kwargs: object) -> None:
-        raise_for(ComposerFailureCategory.RUNTIME_ERROR, "simulated runtime failure")
-
-    monkeypatch.setattr(orchestrate, "check_fragments", failing_check)
-    with pytest.raises(HaexError, match="simulated runtime failure"):
-        orchestrate.run(
-            repo_root=repo,
-            state_root=tmp_path / "state",
-            resolved=[],
-            project_local=[_fragment("one", "first rule\n")],
-        )
-
-    # The staging tree and composer.log are scratch/diagnostic files, not tracked artifacts.
-    after = {
-        name: digest
-        for name, digest in _snapshot(spaex_dir).items()
-        if not name.startswith(orchestrate.STAGING_DIRNAME) and name != "composer.log"
-    }
-    assert after == before

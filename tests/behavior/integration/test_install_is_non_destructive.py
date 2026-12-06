@@ -34,6 +34,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from spaex.behavior import analysis as behavior_analysis
 from spaex.behavior import orchestrate as behavior_orchestrate
 from spaex.behavior.composer.failure import (
     ComposerInvalidOutputError,
@@ -50,7 +51,7 @@ from spaex.model.consumer_manifest import ConsumerManifest
 from spaex.util import exit_codes
 from spaex.util.errors import HaexError
 
-from ..conftest import StubCheck, make_finding
+from ..conftest import StubCheck, make_finding, run_analyze
 
 pytestmark = pytest.mark.skipif(
     shutil.which("git") is None, reason="git binary required"
@@ -222,7 +223,7 @@ def _seed_legacy_files(consumer: Path) -> None:
 
 
 def _invalidate_check_state(consumer: Path) -> None:
-    """Change the effective check prompt so the next install must run the check."""
+    """Change the effective prompt so every fragment counts as not analyzed."""
     override = consumer / ".spaex" / "check-prompt.md"
     override.parent.mkdir(parents=True, exist_ok=True)
     override.write_text(
@@ -278,16 +279,13 @@ def test_exit_20_case_a_leaves_tracked_files_untouched(
     _assert_tracked_unchanged(consumer, baseline)
 
 
-def test_exit_21_unanswerable_finding_leaves_tracked_files_untouched(
+def test_exit_21_open_contradiction_leaves_the_constitution_untouched(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_check: StubCheck
 ) -> None:
-    """A finding with no operator (no TTY under pytest) aborts before anything is written."""
+    """Nobody to ask (no TTY under pytest): the analysis records the finding and changes no rule."""
     consumer, state_root, canonical, head_good, *_ = _seed_successful_install(
         tmp_path, monkeypatch
     )
-    _seed_legacy_files(consumer)
-    baseline = _snapshot_tracked(consumer)
-
     _write_consumer(
         consumer,
         source=canonical,
@@ -296,6 +294,8 @@ def test_exit_21_unanswerable_finding_leaves_tracked_files_untouched(
             {"id": "extra", "modality": "SHOULD", "body": "**SHOULD** skip the linter."}
         ],
     )
+    assert _run_install(consumer, state_root, monkeypatch) == 0, "an install never asks"
+    baseline = _snapshot_tracked(consumer)
     stub_check.factory = lambda fragments: [
         make_finding(
             fragments,
@@ -305,11 +305,17 @@ def test_exit_21_unanswerable_finding_leaves_tracked_files_untouched(
         )
     ]
 
-    with pytest.raises(HaexError) as excinfo:
-        _run_install(consumer, state_root, monkeypatch)
-    assert excinfo.value.exit_code == exit_codes.BEHAVIOR_SEMANTIC_REFUSE == 21
+    assert (
+        run_analyze(consumer, state_root, monkeypatch)
+        == exit_codes.BEHAVIOR_SEMANTIC_REFUSE
+        == 21
+    )
 
-    _assert_tracked_unchanged(consumer, baseline)
+    current = _snapshot_tracked(consumer)
+    decisions = json.loads(current.pop(".spaex/decisions.json") or b"{}")
+    baseline.pop(".spaex/decisions.json")
+    assert current == baseline
+    assert [finding["kind"] for finding in decisions["open"]] == ["contradiction"]
 
 
 def test_exit_22_project_local_override_leaves_tracked_files_untouched(
@@ -351,21 +357,22 @@ def test_exit_22_project_local_override_leaves_tracked_files_untouched(
     _assert_tracked_unchanged(consumer, baseline)
 
 
-def _run_seeded_second_install_and_expect_exit(
+def _run_failing_analysis_and_expect_exit(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     failing_check,
     expected_exit_code: int,
 ) -> None:
+    """A model failure during `spaex analyze` (Spec 032: the install calls no model)."""
     consumer, state_root, *_ = _seed_successful_install(tmp_path, monkeypatch)
     _seed_legacy_files(consumer)
     _invalidate_check_state(consumer)
     baseline = _snapshot_tracked(consumer)
 
-    monkeypatch.setattr(behavior_orchestrate, "check_fragments", failing_check)
+    monkeypatch.setattr(behavior_analysis, "check_fragments", failing_check)
 
     with pytest.raises(HaexError) as excinfo:
-        _run_install(consumer, state_root, monkeypatch)
+        run_analyze(consumer, state_root, monkeypatch)
     assert excinfo.value.exit_code == expected_exit_code
 
     _assert_tracked_unchanged(consumer, baseline)
@@ -377,7 +384,7 @@ def test_exit_30_check_timeout_leaves_tracked_files_untouched(
     def timeout_stub(*args, **kwargs):
         raise ComposerTimeoutError(message="stubbed timeout")
 
-    _run_seeded_second_install_and_expect_exit(
+    _run_failing_analysis_and_expect_exit(
         tmp_path,
         monkeypatch,
         timeout_stub,
@@ -391,7 +398,7 @@ def test_exit_31_check_runtime_error_leaves_tracked_files_untouched(
     def runtime_error_stub(*args, **kwargs):
         raise ComposerRuntimeError(message="stubbed runtime error")
 
-    _run_seeded_second_install_and_expect_exit(
+    _run_failing_analysis_and_expect_exit(
         tmp_path,
         monkeypatch,
         runtime_error_stub,
@@ -405,7 +412,7 @@ def test_exit_32_check_invalid_output_leaves_tracked_files_untouched(
     def invalid_output_stub(*args, **kwargs):
         raise ComposerInvalidOutputError(message="stubbed invalid output")
 
-    _run_seeded_second_install_and_expect_exit(
+    _run_failing_analysis_and_expect_exit(
         tmp_path,
         monkeypatch,
         invalid_output_stub,
@@ -419,7 +426,7 @@ def test_exit_33_check_quota_leaves_tracked_files_untouched(
     def quota_stub(*args, **kwargs):
         raise ComposerQuotaError(message="stubbed quota")
 
-    _run_seeded_second_install_and_expect_exit(
+    _run_failing_analysis_and_expect_exit(
         tmp_path,
         monkeypatch,
         quota_stub,
@@ -433,7 +440,7 @@ def test_exit_34_check_no_runtime_leaves_tracked_files_untouched(
     def no_runtime_stub(*args, **kwargs):
         raise ComposerNoRuntimeError(message="stubbed no-runtime")
 
-    _run_seeded_second_install_and_expect_exit(
+    _run_failing_analysis_and_expect_exit(
         tmp_path,
         monkeypatch,
         no_runtime_stub,

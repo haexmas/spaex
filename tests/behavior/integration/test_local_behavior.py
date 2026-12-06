@@ -14,7 +14,7 @@ from spaex.cli import install as install_cli
 from spaex.constitution.show import show
 from spaex.install.local_scope import LOCAL_PREAMBLE
 
-from ..conftest import Operator, StubCheck, make_finding
+from ..conftest import Operator, StubCheck, make_finding, run_analyze
 
 _TEAM_ID = "com.example.publisher.team"
 _MINE_ID = "com.example.publisher.mine"
@@ -78,7 +78,12 @@ def scene(
     assert add(_TEAM_ID) == 0
     _git(consumer, "add", "-A")
     _git(consumer, "commit", "-q", "-m", "team rules")
-    return SimpleNamespace(consumer=consumer, add=add, remove=remove, check=stub_check)
+    def analyze(*, local: bool = False) -> int:
+        return run_analyze(consumer, state_root, monkeypatch, local=local)
+
+    return SimpleNamespace(
+        consumer=consumer, add=add, remove=remove, analyze=analyze, check=stub_check
+    )
 
 
 def test_local_rules_get_their_own_document(
@@ -102,6 +107,12 @@ def test_local_rules_get_their_own_document(
     assert _TEAM_ID not in local
     assert _git(consumer, "status", "--porcelain", "--untracked-files=all") == ""
 
+    capsys.readouterr()
+    assert install_cli.run(SimpleNamespace(repo_root=str(consumer))) == 0
+    assert "1 fragment(s) not analyzed; run `spaex analyze --local`" in capsys.readouterr().out
+
+    assert scene.analyze(local=True) == 0
+    assert _git(consumer, "status", "--porcelain", "--untracked-files=all") == ""
     capsys.readouterr()
     assert install_cli.run(SimpleNamespace(repo_root=str(consumer))) == 0
     assert "reused .spaex/local/constitution.md" in capsys.readouterr().out
@@ -131,11 +142,11 @@ def test_constitution_show_prints_local_section_last(scene: SimpleNamespace) -> 
     assert team_at < local_at < text.index(f"{_MINE_ID}/mine-rule")
 
 
-def test_local_check_covers_only_local_fragments_and_keeps_its_own_decisions(
+def test_local_analysis_covers_only_local_fragments_and_keeps_its_own_decisions(
     scene: SimpleNamespace, operator: Operator
 ) -> None:
-    """Findings among local fragments are asked and stored under `.spaex/local/`; the
-    project constitution and its decisions are never touched by the local pass."""
+    """Local fragments are analyzed on their own and their state is stored under
+    `.spaex/local/`; the project constitution and its decisions are never touched."""
     consumer = scene.consumer
     team = (consumer / ".spaex/constitution.md").read_bytes()
     team_decisions = (consumer / ".spaex/decisions.json").read_bytes()
@@ -156,6 +167,8 @@ def test_local_check_covers_only_local_fragments_and_keeps_its_own_decisions(
     operator.default = Choice(kind="keep", kept=0)
 
     assert scene.add(_MINE_ID, local=True) == 0
+    assert scene.check.calls == checks_before, "a local install calls no model either"
+    assert scene.analyze(local=True) == 0
     assert scene.check.calls == checks_before + 1
     assert scene.check.seen[-1] == (f"{_MINE_ID}/mine-rule",)
     assert operator.asked == []
@@ -164,4 +177,4 @@ def test_local_check_covers_only_local_fragments_and_keeps_its_own_decisions(
     assert (consumer / ".spaex/decisions.json").read_bytes() == team_decisions
     local_decisions = consumer / ".spaex/local/decisions.json"
     assert local_decisions.exists()
-    assert '"checked"' in local_decisions.read_text(encoding="utf-8")
+    assert '"analysis"' in local_decisions.read_text(encoding="utf-8")

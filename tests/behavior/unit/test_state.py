@@ -2,23 +2,28 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from spaex.behavior.composer.prompt import effective_prompt_sha256, load_effective_check_prompt
 from spaex.behavior.decisions import (
     DECISIONS_FILENAME,
+    AnalysisState,
     Checked,
     Choice,
     Decision,
     DecisionStore,
+    OpenFinding,
     PassageRef,
     save,
 )
+from spaex.behavior.fragment import BehaviorFragment
 from spaex.behavior.passages import finding_key, text_hash
 from spaex.behavior.state import (
     assess,
     diagnose,
     expected_text,
+    fragment_hash,
     fragments_fingerprint,
 )
 
@@ -69,39 +74,81 @@ def test_fingerprint_is_order_independent_and_covers_every_fragment() -> None:
     assert fragments_fingerprint([A, B]) != fragments_fingerprint([A])
 
 
-def test_assess_without_a_decisions_file_needs_a_check(tmp_path: Path) -> None:
+def test_assess_without_a_decisions_file_has_nothing_analyzed(tmp_path: Path) -> None:
     assessment = assess([A, B], repo_root=tmp_path, spaex_dir=tmp_path / ".spaex")
 
-    assert assessment.check_needed is True
+    assert assessment.unanalyzed == ("m/a", "m/b")
     assert assessment.valid == ()
     assert assessment.fingerprint == fragments_fingerprint([A, B])
     assert assessment.prompt_hash == _prompt_hash(tmp_path)
 
 
-def test_assess_after_a_completed_check_needs_none(tmp_path: Path) -> None:
+def test_a_schema_1_check_that_covers_the_fragments_counts_as_analyzed(tmp_path: Path) -> None:
     spaex_dir = tmp_path / ".spaex"
     _write_store(
         spaex_dir,
-        DecisionStore(checked=Checked(fragments_fingerprint([A, B]), _prompt_hash(tmp_path))),
+        DecisionStore(
+            schema_version=1,
+            checked=Checked(fragments_fingerprint([A, B]), _prompt_hash(tmp_path)),
+        ),
     )
 
-    assert assess([A, B], repo_root=tmp_path, spaex_dir=spaex_dir).check_needed is False
+    assert assess([A, B], repo_root=tmp_path, spaex_dir=spaex_dir).unanalyzed == ()
 
 
-def test_check_is_needed_again_after_a_fragment_or_prompt_change(tmp_path: Path) -> None:
+def test_a_schema_1_check_cannot_say_which_fragment_changed(tmp_path: Path) -> None:
     spaex_dir = tmp_path / ".spaex"
     _write_store(
         spaex_dir,
-        DecisionStore(checked=Checked(fragments_fingerprint([A, B]), _prompt_hash(tmp_path))),
+        DecisionStore(
+            schema_version=1,
+            checked=Checked(fragments_fingerprint([A, B]), _prompt_hash(tmp_path)),
+        ),
     )
 
     edited = make_fragment("m", "b", "use spaces  \n")
-    assert assess([A, edited], repo_root=tmp_path, spaex_dir=spaex_dir).check_needed is True
-    assert assess([A], repo_root=tmp_path, spaex_dir=spaex_dir).check_needed is True
+    assert assess([A, edited], repo_root=tmp_path, spaex_dir=spaex_dir).unanalyzed == (
+        "m/a",
+        "m/b",
+    )
+    assert assess([A], repo_root=tmp_path, spaex_dir=spaex_dir).unanalyzed == ("m/a",)
 
     override = tmp_path / ".spaex" / "check-prompt.md"
     override.write_text("another prompt\n", encoding="utf-8")
-    assert assess([A, B], repo_root=tmp_path, spaex_dir=spaex_dir).check_needed is True
+    assert assess([A, B], repo_root=tmp_path, spaex_dir=spaex_dir).unanalyzed == (
+        "m/a",
+        "m/b",
+    )
+
+
+def _analyzed(tmp_path: Path, *fragments: BehaviorFragment) -> DecisionStore:
+    return DecisionStore(
+        analysis=AnalysisState(
+            prompt_hash=_prompt_hash(tmp_path),
+            fragments={f.scoped_id: fragment_hash(f) for f in fragments},
+        )
+    )
+
+
+def test_schema_2_names_exactly_the_fragments_that_are_new_or_changed(tmp_path: Path) -> None:
+    spaex_dir = tmp_path / ".spaex"
+    _write_store(spaex_dir, _analyzed(tmp_path, A, B))
+    edited = make_fragment("m", "b", "use spaces  \n")
+    added = make_fragment("m", "c", "another rule\n")
+
+    assert assess([A, B], repo_root=tmp_path, spaex_dir=spaex_dir).unanalyzed == ()
+    assert assess([A, edited], repo_root=tmp_path, spaex_dir=spaex_dir).unanalyzed == ("m/b",)
+    assert assess([A, B, added], repo_root=tmp_path, spaex_dir=spaex_dir).unanalyzed == ("m/c",)
+    assert assess([A], repo_root=tmp_path, spaex_dir=spaex_dir).unanalyzed == ()
+
+
+def test_a_changed_analysis_prompt_makes_every_fragment_unanalyzed(tmp_path: Path) -> None:
+    spaex_dir = tmp_path / ".spaex"
+    _write_store(spaex_dir, _analyzed(tmp_path, A, B))
+
+    (spaex_dir / "check-prompt.md").write_text("another prompt\n", encoding="utf-8")
+
+    assert assess([A, B], repo_root=tmp_path, spaex_dir=spaex_dir).unanalyzed == ("m/a", "m/b")
 
 
 def test_assess_keeps_only_decisions_whose_passages_still_exist(tmp_path: Path) -> None:
@@ -139,7 +186,10 @@ def _current(tmp_path: Path):
     spaex_dir = tmp_path / ".spaex"
     _write_store(
         spaex_dir,
-        DecisionStore(checked=Checked(fragments_fingerprint([A, B]), _prompt_hash(tmp_path))),
+        DecisionStore(
+            schema_version=1,
+            checked=Checked(fragments_fingerprint([A, B]), _prompt_hash(tmp_path)),
+        ),
     )
     return assess([A, B], repo_root=tmp_path, spaex_dir=spaex_dir)
 
@@ -169,12 +219,47 @@ def test_diagnose_out_of_date(tmp_path: Path) -> None:
     assert diagnose(_current(tmp_path), stale) == "out-of-date"
 
 
-def test_diagnose_unchecked_when_the_text_is_right_but_no_check_covers_it(
+def test_diagnose_unanalyzed_when_the_text_is_right_but_a_fragment_was_not_analyzed(
     tmp_path: Path,
 ) -> None:
     assessment = assess([A, B], repo_root=tmp_path, spaex_dir=tmp_path / ".spaex")
 
-    assert diagnose(assessment, expected_text([A, B], [])) == "unchecked"
+    assert diagnose(assessment, expected_text([A, B], [])) == "unanalyzed"
+
+
+def _open(kind: str) -> OpenFinding:
+    return OpenFinding(kind=kind, summary="s", passages=_decision().passages)
+
+
+def test_diagnose_names_an_open_contradiction(tmp_path: Path) -> None:
+    spaex_dir = tmp_path / ".spaex"
+    _write_store(spaex_dir, replace(_analyzed(tmp_path, A, B), open=(_open("contradiction"),)))
+    assessment = assess([A, B], repo_root=tmp_path, spaex_dir=spaex_dir)
+
+    assert diagnose(assessment, expected_text([A, B], [])) == "open-contradiction"
+
+
+def test_an_open_duplicate_leaves_the_constitution_current(tmp_path: Path) -> None:
+    spaex_dir = tmp_path / ".spaex"
+    _write_store(spaex_dir, replace(_analyzed(tmp_path, A, B), open=(_open("duplicate"),)))
+    assessment = assess([A, B], repo_root=tmp_path, spaex_dir=spaex_dir)
+
+    assert diagnose(assessment, expected_text([A, B], [])) == "current"
+
+
+def test_a_decided_contradiction_is_no_longer_open(tmp_path: Path) -> None:
+    spaex_dir = tmp_path / ".spaex"
+    decision = _decision()
+    store = replace(
+        _analyzed(tmp_path, A, B),
+        open=(_open("contradiction"),),
+        decisions={decision.key: decision},
+    )
+    _write_store(spaex_dir, store)
+    assessment = assess([A, B], repo_root=tmp_path, spaex_dir=spaex_dir)
+
+    assert assessment.open_contradictions == ()
+    assert diagnose(assessment, expected_text([A, B], [decision])) == "current"
 
 
 def test_diagnose_compares_against_the_preamble_text(tmp_path: Path) -> None:

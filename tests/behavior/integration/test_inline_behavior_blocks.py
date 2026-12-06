@@ -39,7 +39,7 @@ from spaex.behavior.render import parse
 from spaex.cli import add as add_cli
 from spaex.git.cache import clone_dir
 
-from ..conftest import StubCheck
+from ..conftest import StubCheck, run_analyze
 
 pytestmark = pytest.mark.skipif(
     shutil.which("git") is None, reason="git binary required"
@@ -229,6 +229,7 @@ def test_inline_block_materializes_identically_to_standalone_atom(
     # the rendered fragment files must be byte-identical (FR-003).
     assert standalone_path.read_bytes() == inline_path.read_bytes()
 
+    assert run_analyze(consumer, state_root, monkeypatch) == 0
     assert len(received) == 1
     records = {fragment.molecule_id: fragment for fragment in received[0]}
     assert set(records) == {_MOL_STANDALONE, _MOL_INLINE}

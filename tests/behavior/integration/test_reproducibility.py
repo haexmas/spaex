@@ -16,6 +16,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from spaex.behavior import analysis as behavior_analysis
 from spaex.behavior import orchestrate as behavior_orchestrate
 from spaex.behavior.decisions import DECISIONS_FILENAME
 from spaex.behavior.render import parse
@@ -25,7 +26,7 @@ from spaex.constitution.resolve import ResolvedMolecule
 from spaex.git.cache import clone_dir
 from spaex.model.molecule_manifest import MoleculeManifest
 
-from ..conftest import StubCheck
+from ..conftest import StubCheck, run_analyze
 
 pytestmark = pytest.mark.skipif(
     shutil.which("git") is None, reason="git binary required"
@@ -169,21 +170,18 @@ def test_two_installs_yield_byte_identical_spaex_md(
 
     _add(consumer, state_root, monkeypatch, canonical, head)
     first = _constitution(consumer)
-    assert stub_check.calls == 1
 
     assert _run_install(consumer, state_root, monkeypatch) == 0
     second = _constitution(consumer)
 
     assert first == second, ".spaex/constitution.md must be byte-identical across two installs"
-    assert stub_check.calls == 1, (
-        "no completed-check state change: the second install must not call the model"
-    )
+    assert stub_check.calls == 0, "an install calls no model"
 
 
-def test_three_installs_are_identical_and_only_the_first_checks(
+def test_three_installs_are_identical_and_none_calls_the_model(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_check: StubCheck
 ) -> None:
-    """SC-002: runs after the first make 0 model calls and change no byte."""
+    """SC-002 of spec 030, SC-005 of spec 032: no model call, no changed byte."""
     canonical, head, state_root = _publish_repro_molecule(tmp_path)
     consumer = _make_consumer(tmp_path)
 
@@ -195,36 +193,36 @@ def test_three_installs_are_identical_and_only_the_first_checks(
         outputs.append(_constitution(consumer))
 
     assert len(set(outputs)) == 1
-    assert stub_check.calls == 1
+    assert stub_check.calls == 0
     assert (consumer / ".spaex" / DECISIONS_FILENAME).read_bytes() == decisions
 
 
-def test_deleted_constitution_regenerates_identically_without_a_check(
+def test_deleted_constitution_regenerates_identically_without_the_model(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_check: StubCheck
 ) -> None:
-    """SC-006: `decisions.json` keeps the checked state, so no model call is needed."""
+    """SC-006: the text is a function of fragments and decisions alone."""
     canonical, head, state_root = _publish_repro_molecule(tmp_path)
     consumer = _make_consumer(tmp_path)
 
     _add(consumer, state_root, monkeypatch, canonical, head)
     first = _constitution(consumer)
-    assert stub_check.calls == 1
 
     (consumer / ".spaex/constitution.md").unlink()
     assert _run_install(consumer, state_root, monkeypatch) == 0
 
     assert _constitution(consumer) == first
-    assert stub_check.calls == 1
+    assert stub_check.calls == 0
 
 
-def test_check_prompt_override_reruns_the_check_but_not_the_text(
+def test_a_changed_prompt_makes_everything_unanalyzed_but_changes_no_text(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_check: StubCheck
 ) -> None:
-    """A changed check prompt re-runs the check; the header carries no prompt data (FR-003)."""
+    """A changed prompt is analyzed with on request; the header carries no prompt data (FR-003)."""
     canonical, head, state_root = _publish_repro_molecule(tmp_path)
     consumer = _make_consumer(tmp_path)
 
     _add(consumer, state_root, monkeypatch, canonical, head)
+    assert run_analyze(consumer, state_root, monkeypatch) == 0
     first = _constitution(consumer)
     assert stub_check.calls == 1
 
@@ -232,8 +230,11 @@ def test_check_prompt_override_reruns_the_check_but_not_the_text(
         "custom check prompt for this project\n", encoding="utf-8"
     )
     assert _run_install(consumer, state_root, monkeypatch) == 0
+    assert stub_check.calls == 1, "the install does not analyze"
+    assert run_analyze(consumer, state_root, monkeypatch) == 0
 
     assert stub_check.calls == 2
+    assert len(stub_check.changed[-1]) == 2, "under a new prompt every fragment is analyzed"
     assert _constitution(consumer) == first
     assert (consumer / ".spaex" / "check-prompt.md").exists()
 
@@ -264,6 +265,7 @@ def test_changed_fragment_changes_only_its_block_and_the_header(
     canonical, head, state_root = _publish_repro_molecule(tmp_path)
     consumer = _make_consumer(tmp_path)
     _add(consumer, state_root, monkeypatch, canonical, head)
+    assert run_analyze(consumer, state_root, monkeypatch) == 0
     before = _constitution(consumer).decode().splitlines()
     assert stub_check.calls == 1
 
@@ -273,8 +275,10 @@ def test_changed_fragment_changes_only_its_block_and_the_header(
         _run_add(consumer, state_root, monkeypatch, source_url=canonical, revision=new_head)
         == 0
     )
+    assert run_analyze(consumer, state_root, monkeypatch) == 0
     after = _constitution(consumer).decode().splitlines()
-    assert stub_check.calls == 2, "a changed fragment triggers exactly one new check"
+    assert stub_check.calls == 2
+    assert stub_check.changed[-1] == (f"{_MOL}/rule-b",), "only the edited fragment is new"
 
     changed = [
         (old, new) for old, new in zip(before, after, strict=False) if old != new
@@ -331,7 +335,13 @@ def _resolved_molecules(cache_root: Path, count: int) -> list[ResolvedMolecule]:
     return resolved
 
 
-def test_large_set_second_run_skips_the_check(
+def _analyze(tmp_path: Path, resolved: list[ResolvedMolecule], **kwargs) -> None:
+    behavior_analysis.analyze(
+        repo_root=tmp_path / "repo", state_root=tmp_path / "state", resolved=resolved, **kwargs
+    )
+
+
+def test_large_set_is_analyzed_once_and_rerenders_identically(
     tmp_path: Path, stub_check: StubCheck
 ) -> None:
     repo = tmp_path / "repo"
@@ -342,50 +352,56 @@ def test_large_set_second_run_skips_the_check(
         repo_root=repo, state_root=tmp_path / "state", resolved=resolved
     )
     assert first.published
-    assert not first.skipped_check
+    assert first.unanalyzed_count == 150
     first_body = (repo / ".spaex" / "constitution.md").read_bytes()
-    assert stub_check.calls == 1
+    assert stub_check.calls == 0
     assert len(parse(first_body.decode()).blocks) == 150
 
+    _analyze(tmp_path, resolved)
+    _analyze(tmp_path, resolved)
     second = behavior_orchestrate.run(
         repo_root=repo, state_root=tmp_path / "state", resolved=resolved
     )
     assert second.published
-    assert second.skipped_check
+    assert second.unanalyzed_count == 0
     assert stub_check.calls == 1
     assert (repo / ".spaex" / "constitution.md").read_bytes() == first_body
 
 
-def test_forced_check_is_byte_identical(tmp_path: Path, stub_check: StubCheck) -> None:
+def test_analyzing_everything_again_is_byte_identical(
+    tmp_path: Path, stub_check: StubCheck
+) -> None:
     repo = tmp_path / "repo"
     (repo / ".spaex").mkdir(parents=True)
     resolved = _resolved_molecules(tmp_path / "cache", 150)
 
     behavior_orchestrate.run(repo_root=repo, state_root=tmp_path / "state", resolved=resolved)
+    _analyze(tmp_path, resolved)
     first_body = (repo / ".spaex" / "constitution.md").read_bytes()
 
-    second = behavior_orchestrate.run(
-        repo_root=repo,
-        state_root=tmp_path / "state",
-        resolved=resolved,
-        force_check=True,
-    )
-    assert second.published
-    assert not second.skipped_check
+    _analyze(tmp_path, resolved, analyze_all=True)
+
     assert stub_check.calls == 2
     assert (repo / ".spaex" / "constitution.md").read_bytes() == first_body, (
-        "a forced check on unchanged fragments must not change a byte (SC-002)"
+        "analyzing unchanged fragments again must not change a byte (SC-002)"
     )
 
 
-def test_decisions_file_records_the_check_state(
+def test_decisions_file_records_the_analysis_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_check: StubCheck
 ) -> None:
     canonical, head, state_root = _publish_repro_molecule(tmp_path)
     consumer = _make_consumer(tmp_path)
     _add(consumer, state_root, monkeypatch, canonical, head)
 
-    data = json.loads((consumer / ".spaex" / DECISIONS_FILENAME).read_text())
-    assert data["schema_version"] == 1
-    assert set(data["checked"]) == {"source_hash", "prompt_hash"}
+    path = consumer / ".spaex" / DECISIONS_FILENAME
+    assert json.loads(path.read_text()) == {"schema_version": 2, "open": [], "decisions": {}}
+
+    assert run_analyze(consumer, state_root, monkeypatch) == 0
+
+    data = json.loads(path.read_text())
+    assert data["schema_version"] == 2
+    assert set(data["analysis"]) == {"prompt_hash", "fragments"}
+    assert set(data["analysis"]["fragments"]) == {f"{_MOL}/rule-a", f"{_MOL}/rule-b"}
+    assert data["open"] == []
     assert data["decisions"] == {}

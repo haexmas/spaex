@@ -1,4 +1,8 @@
-"""A check failure inside `orchestrate.run` leaves `.spaex` byte-unchanged (Spec 030 FR-019)."""
+"""A failing model call inside `analysis.analyze` leaves `.spaex` byte-unchanged.
+
+Spec 030 FR-019, moved with the model call by Spec 032: the analysis records
+nothing before the model has answered.
+"""
 
 from __future__ import annotations
 
@@ -7,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from spaex.behavior import orchestrate
+from spaex.behavior import analysis
 from spaex.behavior.composer.failure import ComposerFailureCategory, raise_for
 from spaex.behavior.fragment import PROJECT_SCOPE, BehaviorFragment
 from spaex.util.errors import HaexError
@@ -64,9 +68,9 @@ def test_check_failure_changes_no_artifact(
     def failing_check(*_args: object, **_kwargs: object) -> None:
         raise_for(category, f"simulated {category.value} failure")
 
-    monkeypatch.setattr(orchestrate, "check_fragments", failing_check)
+    monkeypatch.setattr(analysis, "check_fragments", failing_check)
     with pytest.raises(HaexError, match="simulated"):
-        orchestrate.run(
+        analysis.analyze(
             repo_root=repo,
             state_root=tmp_path / "state",
             resolved=[],

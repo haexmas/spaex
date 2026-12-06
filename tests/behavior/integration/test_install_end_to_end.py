@@ -25,16 +25,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from spaex.behavior import orchestrate as behavior_orchestrate
+from spaex.behavior import analysis as behavior_analysis
 from spaex.behavior.fragment import BehaviorFragment
 from spaex.behavior.render import parse, verify
 from spaex.behavior.state import assess
 from spaex.cli import add as add_cli
 from spaex.cli import install as install_cli
 from spaex.git.cache import clone_dir
-from spaex.util.errors import HaexError
 
-from ..conftest import StubCheck, make_finding
+from ..conftest import StubCheck, make_finding, run_analyze
 
 pytestmark = pytest.mark.skipif(
     shutil.which("git") is None, reason="git binary required"
@@ -266,7 +265,7 @@ def test_install_composes_both_fragments_into_spaex_md(
     ]
     verify(fragments, [], content)
     assessment = assess(fragments, repo_root=consumer, spaex_dir=consumer / ".spaex")
-    assert assessment.check_needed is False
+    assert len(assessment.unanalyzed) == 2, "an install analyzes nothing"
 
     install_lock = json.loads(
         (consumer / ".spaex" / "install.lock").read_text(encoding="utf-8")
@@ -287,7 +286,7 @@ def test_install_composes_both_fragments_into_spaex_md(
     install_lock_bytes = (consumer / ".spaex" / "install.lock").read_bytes()
     assert _run_install(consumer, state_root, monkeypatch) == 0
     assert (consumer / ".spaex" / "install.lock").read_bytes() == install_lock_bytes
-    assert stub_check.calls == 1, "adding both molecules checks once; reinstalling does not"
+    assert stub_check.calls == 0, "neither adding nor installing calls the model"
 
 
 def _add_and_prepare_for_recheck(
@@ -308,37 +307,34 @@ def _add_and_prepare_for_recheck(
     return consumer, state_root
 
 
-def test_install_check_failure_leaves_the_tree_untouched(
+def test_install_succeeds_when_the_model_is_unavailable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_check: StubCheck
 ) -> None:
-    """A failing check on re-install must not (re-)create `.spaex/constitution.md`."""
+    """Spec 032: an install calls no model, so a broken runtime cannot stop it."""
     consumer, state_root = _add_and_prepare_for_recheck(tmp_path, monkeypatch)
 
-    class InjectedCheckError(RuntimeError):
-        pass
-
     def failing_check(*_: object, **__: object) -> None:
-        raise InjectedCheckError("simulated check failure")
+        raise AssertionError("an install must not call the model")
 
-    monkeypatch.setattr(behavior_orchestrate, "check_fragments", failing_check)
+    monkeypatch.setattr(behavior_analysis, "check_fragments", failing_check)
 
-    with pytest.raises(InjectedCheckError):
-        _run_install(consumer, state_root, monkeypatch)
-    assert not (consumer / ".spaex/constitution.md").exists()
-    assert not (consumer / ".spaex/decisions.json").exists()
+    assert _run_install(consumer, state_root, monkeypatch) == 0
+    assert (consumer / ".spaex/constitution.md").exists()
 
 
-def test_install_finding_without_an_operator_refuses_with_exit_21(
+def test_a_contradiction_does_not_stop_the_install_and_makes_the_analysis_exit_21(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_check: StubCheck
 ) -> None:
-    """A finding nobody can answer (no TTY) is a semantic refuse and writes nothing."""
+    """A finding nobody can answer (no TTY) stays open; the rules are installed all the same."""
     consumer, state_root = _add_and_prepare_for_recheck(tmp_path, monkeypatch)
     stub_check.factory = lambda fragments: [
         make_finding(fragments, "contradiction", (_ID_A, 1, 1), (_ID_B, 1, 1))
     ]
 
-    with pytest.raises(HaexError) as exc:
-        _run_install(consumer, state_root, monkeypatch)
-    assert exc.value.exit_code == 21
-    assert not (consumer / ".spaex/constitution.md").exists()
-    assert not (consumer / ".spaex/decisions.json").exists()
+    assert _run_install(consumer, state_root, monkeypatch) == 0
+    assert (consumer / ".spaex/constitution.md").exists()
+
+    assert run_analyze(consumer, state_root, monkeypatch) == 21
+    assert "<!-- spaex-excluded" not in (consumer / ".spaex/constitution.md").read_text(
+        encoding="utf-8"
+    )

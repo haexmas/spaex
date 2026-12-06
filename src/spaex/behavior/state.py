@@ -8,7 +8,7 @@ the expected text is a pure function of the fragments and the valid decisions.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -16,32 +16,48 @@ from typing import Literal
 from spaex.behavior.composer.prompt import effective_prompt_sha256, load_effective_check_prompt
 from spaex.behavior.decisions import (
     DECISIONS_FILENAME,
+    LEGACY_SCHEMA_VERSION,
     Checked,
     Decision,
     DecisionStore,
+    OpenFinding,
     build_input_hash,
     valid_decisions,
+    valid_open_findings,
 )
 from spaex.behavior.decisions import load as load_decisions
 from spaex.behavior.emit import compute_source_hash
 from spaex.behavior.fragment import BehaviorFragment
+from spaex.behavior.pairs import undecided_pairs
 from spaex.behavior.passages import canonical_body
 from spaex.behavior.render import render
 
-Diagnosis = Literal["current", "missing", "version", "out-of-date", "unchecked"]
+Diagnosis = Literal[
+    "current", "missing", "version", "out-of-date", "unanalyzed", "open-contradiction"
+]
+
+
+def _fingerprint_line(fragment: BehaviorFragment) -> str:
+    return (
+        f"{fragment.scoped_id}|{fragment.modality.value if fragment.modality else ''}|"
+        f"{hashlib.sha256(canonical_body(fragment.body).encode()).hexdigest()}"
+    )
+
+
+def fragment_hash(fragment: BehaviorFragment) -> str:
+    """Hash of one fragment's exact text and declared modality (Spec 032, R2)."""
+    return hashlib.sha256(_fingerprint_line(fragment).encode("utf-8")).hexdigest()
 
 
 def fragments_fingerprint(fragments: Sequence[BehaviorFragment]) -> str:
     """Hash of the exact text and declared modality of every fragment.
 
-    The check state records this, not the whitespace-normalized `source_hash`,
-    so an edit that only changes whitespace inside a passage still triggers a
-    new check and cannot silently void a decision.
+    Schema 1 of the store records this as its check state, not the
+    whitespace-normalized `source_hash`, so an edit that only changes whitespace
+    inside a passage still counts as a change and cannot silently void a decision.
     """
     lines = [
-        f"{fragment.scoped_id}|{fragment.modality.value if fragment.modality else ''}|"
-        f"{hashlib.sha256(canonical_body(fragment.body).encode()).hexdigest()}"
-        for fragment in sorted(fragments, key=lambda f: f.scoped_id)
+        _fingerprint_line(fragment) for fragment in sorted(fragments, key=lambda f: f.scoped_id)
     ]
     return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
 
@@ -57,11 +73,29 @@ class Assessment:
     prompt_text: str
     store: DecisionStore
     valid: tuple[Decision, ...]
+    analyzed: Mapping[str, str]
+    open_findings: tuple[OpenFinding, ...]
 
     @property
-    def check_needed(self) -> bool:
-        """True unless a completed check covers exactly these fragments and prompt."""
-        return self.store.checked != Checked(self.fingerprint, self.prompt_hash)
+    def unanalyzed(self) -> tuple[str, ...]:
+        """Scoped ids of the fragments whose current text was not analyzed."""
+        return tuple(
+            sorted(
+                fragment.scoped_id
+                for fragment in self.fragments
+                if self.analyzed.get(fragment.scoped_id) != fragment_hash(fragment)
+            )
+        )
+
+    @property
+    def open_contradictions(self) -> tuple[OpenFinding, ...]:
+        """Reported contradictions with a pair that is neither decided nor moot."""
+        return tuple(
+            finding
+            for finding in self.open_findings
+            if finding.kind == "contradiction"
+            and undecided_pairs(finding.passages, fragments=self.fragments, decisions=self.valid)
+        )
 
 
 def assess(
@@ -70,15 +104,40 @@ def assess(
     """Load the decisions next to `spaex_dir` and relate them to `fragments`."""
     store = load_decisions(spaex_dir / DECISIONS_FILENAME)
     prompt_text = load_effective_check_prompt(repo_root)
+    fingerprint = fragments_fingerprint(fragments)
+    prompt_hash = effective_prompt_sha256(prompt_text)
     return Assessment(
         fragments=tuple(fragments),
         source_hash=compute_source_hash(fragments),
-        fingerprint=fragments_fingerprint(fragments),
-        prompt_hash=effective_prompt_sha256(prompt_text),
+        fingerprint=fingerprint,
+        prompt_hash=prompt_hash,
         prompt_text=prompt_text,
         store=store,
         valid=valid_decisions(store, fragments),
+        analyzed=_analyzed(store, fragments, fingerprint=fingerprint, prompt_hash=prompt_hash),
+        open_findings=valid_open_findings(store, fragments),
     )
+
+
+def _analyzed(
+    store: DecisionStore,
+    fragments: Sequence[BehaviorFragment],
+    *,
+    fingerprint: str,
+    prompt_hash: str,
+) -> Mapping[str, str]:
+    """What the store says was analyzed under the current prompt.
+
+    Schema 1 knows one hash over all fragments: it covers every fragment or
+    none. Schema 2 knows each fragment's hash.
+    """
+    if store.schema_version == LEGACY_SCHEMA_VERSION:
+        if store.checked == Checked(fingerprint, prompt_hash):
+            return {fragment.scoped_id: fragment_hash(fragment) for fragment in fragments}
+        return {}
+    if store.analysis is None or store.analysis.prompt_hash != prompt_hash:
+        return {}
+    return store.analysis.fragments
 
 
 def expected_text(
@@ -107,8 +166,10 @@ def diagnose(
         return "version"
     if existing != expected_text(assessment.fragments, assessment.valid, preamble=preamble):
         return "out-of-date"
-    if assessment.check_needed:
-        return "unchecked"
+    if assessment.unanalyzed:
+        return "unanalyzed"
+    if assessment.open_contradictions:
+        return "open-contradiction"
     return "current"
 
 
@@ -118,5 +179,6 @@ __all__ = [
     "assess",
     "diagnose",
     "expected_text",
+    "fragment_hash",
     "fragments_fingerprint",
 ]

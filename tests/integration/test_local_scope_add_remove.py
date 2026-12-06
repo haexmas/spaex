@@ -150,7 +150,7 @@ def test_status_and_trace_label_scope(
     assert status_cli.run_status(SimpleNamespace(repo_root=str(consumer), format="json")) == 0
     status = json.loads(capsys.readouterr().out)
     scopes = {m["molecule_id"]: m["scope"] for m in status["molecules"]}
-    assert status["format_version"] == 2
+    assert status["format_version"] == 3
     assert scopes == {_PROJECT_ID: "project", _MINE_ID: "local"}
     assert status["drift"] == []
 
