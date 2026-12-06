@@ -108,8 +108,28 @@ def run_analyze(
     from types import SimpleNamespace
 
     from spaex.cli import analyze as analyze_cli
-    from spaex.cli import migrate as migrate_cli
+
+    monkeypatch.setenv("SPAEX_STATE", str(state_root))
+    migrate_decisions_for_test(consumer, state_root, monkeypatch, local=local)
+    return analyze_cli.run(
+        SimpleNamespace(
+            repo_root=str(consumer), decide=decide, analyze_all=analyze_all, local=local
+        )
+    )
+
+
+def migrate_decisions_for_test(
+    consumer: Path,
+    state_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    local: bool = False,
+) -> None:
+    """Treat a generated migration sidecar as reviewed test-fixture input."""
+    from types import SimpleNamespace
+
     from spaex.behavior.decisions import DECISIONS_FILENAME, SCHEMA_VERSION, load
+    from spaex.cli import migrate as migrate_cli
     from spaex.paths import local_dir
 
     monkeypatch.setenv("SPAEX_STATE", str(state_root))
@@ -124,11 +144,6 @@ def run_analyze(
         decisions_path.with_suffix(decisions_path.suffix + ".migrated").replace(
             decisions_path
         )
-    return analyze_cli.run(
-        SimpleNamespace(
-            repo_root=str(consumer), decide=decide, analyze_all=analyze_all, local=local
-        )
-    )
 
 
 def make_finding(

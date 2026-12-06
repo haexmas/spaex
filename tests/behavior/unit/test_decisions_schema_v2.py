@@ -12,6 +12,7 @@ from spaex.behavior.decisions import (
     Checked,
     DecisionsStoreError,
     DecisionStore,
+    LEGACY_SCHEMA_VERSION,
     OpenFinding,
     PassageRef,
     load,
@@ -37,7 +38,7 @@ def _open(first: str = "use tabs", second: str = "use spaces") -> OpenFinding:
 def test_a_missing_file_is_an_empty_store_in_the_current_schema(tmp_path: Path) -> None:
     store = load(tmp_path / "decisions.json")
 
-    assert store.schema_version == 2
+    assert store.schema_version == LEGACY_SCHEMA_VERSION
     assert store.analysis is None
     assert store.open == ()
 

@@ -395,7 +395,7 @@ def test_decisions_file_records_the_analysis_state(
     _add(consumer, state_root, monkeypatch, canonical, head)
 
     path = consumer / ".spaex" / DECISIONS_FILENAME
-    assert json.loads(path.read_text()) == {"schema_version": 2, "open": [], "decisions": {}}
+    assert json.loads(path.read_text()) == {"schema_version": 1, "decisions": {}}
 
     assert run_analyze(consumer, state_root, monkeypatch) == 0
 

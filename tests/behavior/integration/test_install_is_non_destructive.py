@@ -51,7 +51,7 @@ from spaex.model.consumer_manifest import ConsumerManifest
 from spaex.util import exit_codes
 from spaex.util.errors import HaexError
 
-from ..conftest import StubCheck, make_finding, run_analyze
+from ..conftest import StubCheck, make_finding, migrate_decisions_for_test, run_analyze
 
 pytestmark = pytest.mark.skipif(
     shutil.which("git") is None, reason="git binary required"
@@ -367,6 +367,7 @@ def _run_failing_analysis_and_expect_exit(
     consumer, state_root, *_ = _seed_successful_install(tmp_path, monkeypatch)
     _seed_legacy_files(consumer)
     _invalidate_check_state(consumer)
+    migrate_decisions_for_test(consumer, state_root, monkeypatch)
     baseline = _snapshot_tracked(consumer)
 
     monkeypatch.setattr(behavior_analysis, "check_fragments", failing_check)
