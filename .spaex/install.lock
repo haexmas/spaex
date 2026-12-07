@@ -1,5 +1,5 @@
 {
-  "generation_id": "g_20261206T234308Z_e3b0",
+  "generation_id": "g_20261207T114932Z_e3b0",
   "molecules": [
     {
       "id": "com.github.haexmas.atoms.ast-grep",
@@ -91,10 +91,12 @@
         "cli_version": "1.0.11",
         "declaration_fingerprint": "sha256:8599c4b29f802e3e295e32607616b279651db1f3bdc6ebb790ae6fff7c437f3f",
         "outcomes": {
-          "claude": "installed"
+          "claude": "installed",
+          "codex": "installed"
         },
         "selected": [
-          "claude"
+          "claude",
+          "codex"
         ]
       }
     }
