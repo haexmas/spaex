@@ -8,13 +8,14 @@
       "com.github.haexmas.atoms.coding-guideline-javascript-typescript/javascript-typescript-testing": "f1c0566276c3f2420bbf4790e16e80a2167a36c2e877ac103a80c76002ee6b23",
       "com.github.haexmas.atoms.coding-guideline-python/python": "b9f74250e684754fa371095fd0d8f47ae7896e9db2f83a605e215eb593ece2b1",
       "com.github.haexmas.atoms.coding-guideline-python/python-testing": "0f62b93adadacac1d438e2018e46def8acab4a55b466e7d8679d87fdbffc6e99",
-      "com.github.haexmas.atoms.general-coding/general-coding": "84bdc8a6fc61e65cba0de9b8fd1ae5a9fbdb43cf18dde2ffee7e24381fc6b9e2",
+      "com.github.haexmas.atoms.general-coding/general-coding": "18d30be33aa34af5971fe3853a31f77ffbb6bdcc62b7772f06dc31d552fd61c7",
       "com.github.haexmas.atoms.git-workflow/conventional-commit-messages": "1a7806e6df198e2fcb750341b41013e6d8fc31c6f4850b3def1f71dac737efc2",
       "com.github.haexmas.atoms.git-workflow/merge-strategy-no-squash": "b8255b2882a63f58218ec02837a769e93d8bab805f558c277d1167076162498d",
       "com.github.haexmas.atoms.git-workflow/pr-required-for-main": "578cd17e27834208202bddf5158a3d10f9e2f872d3cc206fdd85d731854dd46a",
+      "com.github.haexmas.atoms.git-workflow/switch-github-account-on-permission-failure": "ff6403797d23cfc248ea8b1cb9bee53f72d2c1a62a9e2e070ed9d12b3d9e0aed",
       "com.github.haexmas.atoms.graphify-first-authoring/graphify-context-map": "d67c5cbe9adc0cc9c4e11e0aa574020c93c162e61bc3beb2595952384f63286b",
       "com.github.haexmas.atoms.graphify-first-authoring/graphify-first-authoring": "3736fb52d0c2b1987034ff5d27e0b5aee287f0e3ffcbd79ef745972eecafd6ec",
-      "com.github.haexmas.atoms.harness-governance/constitution-enforcement-tooling": "e992f6dba04314942929ebd157d53c0708ce92012b0a77d1c80159da28ca62ec",
+      "com.github.haexmas.atoms.harness-governance/constitution-enforcement-tooling": "da43d464f06fb52b5723c934c5403942d3be9eb67013f3a60b3cb3d0bf995687",
       "com.github.haexmas.atoms.harness-governance/constitution-supersedes-spec-preferences": "86fa12b8463d14391a22b6bc55630b609bde24425cd6126154c07693c3931544",
       "com.github.haexmas.atoms.harness-governance/cross-repo-refs-pin-immutable-revisions": "b606f655c3175223825642f003fc83f62186b53b258658f02338f0ab63cf5fde",
       "com.github.haexmas.atoms.harness-governance/external-sources-opt-in-per-project": "e3616dcbaf75f02355bf88ddaa766fc8a2c9dfa2ab3910173d73f773d8edfcb9",
@@ -22,7 +23,7 @@
       "com.github.haexmas.atoms.harness-governance/speckit-workflow-adherence": "717b7fdf3cd530a06c893deb2cf99eabb52b04ab485e22abb78111f6a7670800",
       "com.github.haexmas.atoms.ponytail/ponytail": "141aff8ea5c515e4ddd5f9b80cc5fd6d4c90dbb5e40229a20e6a06ad796281ad",
       "com.github.haexmas.atoms.repo-safety/no-concealment-in-agent-output": "87409e67d8cdc4f50dab8d90df8e983a8f5a7cfe4ec0a9fbdd9d98c2d4e18d76",
-      "com.github.haexmas.atoms.repo-safety/no-local-absolute-paths": "ce3ab6c8137777a3700c39bf37e10b77d10253deba8d22bdcd60d7450d3ab00c",
+      "com.github.haexmas.atoms.repo-safety/no-local-absolute-paths": "b8cbc76cf1264c37a87574a078396863cb9b50f72855a47266edfc0d649be1e0",
       "com.github.haexmas.atoms.repo-safety/no-secrets-in-git": "243bf4ce588529657c693eba43bc26a7741eae2df2154949d51000255da5180b",
       "com.github.haexmas.atoms.spaex-constitution/amendment-mirrors-fragment-in-same-commit": "57cc6569cfca18d43c4fbe7c97524085625d37a3f02de049d3a6e763f79b21c5",
       "com.github.haexmas.atoms.spaex-constitution/amendment-procedure-requires-single-commit": "3ba58af8e79c075b7ee10fd03c0077d261f38981d7aa9449592b3382bbaf7cb3",
@@ -34,17 +35,49 @@
   "open": [
     {
       "kind": "duplicate",
-      "summary": "Both passages require that plans be checked against this constitution during /speckit-plan.",
+      "summary": "Both instruct the agent to test observable behavior and public contracts rather than private implementation details.",
       "passages": [
         {
-          "scoped_id": "com.github.haexmas.atoms.harness-governance/constitution-enforcement-tooling",
-          "text_hash": "339ca1f7454a677481f70a239efbccca9bb3b78fa865a801fb5125f96aff29b0",
-          "text": "`/speckit-plan` and `/speckit-analyze` MUST check plans and cross-artifact consistency against this constitution. CI does not yet mechanically enforce this; when introduced, it MUST validate that no committed file violates the no-secrets-in-git, no-local-absolute-paths, or cross-repo-refs-pin-immutable-revisions principles."
+          "scoped_id": "com.github.haexmas.atoms.coding-guideline-javascript-typescript/javascript-typescript-testing",
+          "text_hash": "237398bdef10e44624fc1c104f6f542198af90e80cbbc4600da1d8a58f4b3c2b",
+          "text": "- Test observable behavior and public contracts, not the exact arrangement of\n  private functions or implementation details. A refactor that preserves the\n  contract should not require rewriting the test suite."
         },
         {
-          "scoped_id": "com.github.haexmas.atoms.harness-governance/speckit-workflow-adherence",
-          "text_hash": "ca90eeb6cd9958d7adeed4abbb2160528be5fca24fd5429c33b7823801066a2d",
-          "text": "Every feature or spec created via `/speckit-specify` **MUST** be checked against this constitution's principles during `/speckit-plan`; any conflict is resolved by changing the plan or escalated to a constitution amendment, never silently accepted as an exception. The project's active speckit workflow, declared at `.specify/workflows/speckit/workflow.yml`, MUST be followed for every primary task landing, invoking the named commands at their corresponding stages; when that file is absent, the built-in speckit skills serve as the implicit default and MUST still be followed. Freehand edits against source files are permitted only for review-fix responses on an already-open PR, or follow-up doc-alignment surfaced during a walkthrough test, never for the primary task landing itself."
+          "scoped_id": "com.github.haexmas.atoms.general-coding/general-coding",
+          "text_hash": "7a1a0eeaac59bc038091024ce18548618623c02b59b90c1111d5e43808366c25",
+          "text": "- Add or update tests with behavior changes. Test observable behavior and\n  important failure modes, not private implementation details. A test is\n  useful only when it can fail for a real regression."
+        }
+      ]
+    },
+    {
+      "kind": "duplicate",
+      "summary": "Both instruct the agent to run the formatter, linter or static checks and relevant tests before handoff and not to claim unrun checks passed.",
+      "passages": [
+        {
+          "scoped_id": "com.github.haexmas.atoms.coding-guideline-python/python",
+          "text_hash": "a9ff15093b69f5a4fe89017c215c61c46552d54f7f4a9f636b30160a3b25ecd7",
+          "text": "- Before handing off a change, run the project's formatter, linter, type\n  checker, and relevant tests. When no project-specific commands exist, a\n  reasonable baseline is `python -m compileall`, the configured test command,\n  and the configured static checks; do not claim checks passed without running\n  them."
+        },
+        {
+          "scoped_id": "com.github.haexmas.atoms.general-coding/general-coding",
+          "text_hash": "4faee003478985615514c17ece6d238eb07bc12d72f63b3166afe8064a186711",
+          "text": "- Before handoff, run the repository's formatter, static checks, and relevant\n  tests. Report what was run and any checks that were unavailable or skipped;\n  do not turn a green-looking diff into an unverified claim."
+        }
+      ]
+    },
+    {
+      "kind": "duplicate",
+      "summary": "Both instruct the agent to test observable behavior and public contracts rather than private implementation details.",
+      "passages": [
+        {
+          "scoped_id": "com.github.haexmas.atoms.coding-guideline-python/python-testing",
+          "text_hash": "b40d11822dc2a8a89a8a9bb2f1675146f0eb6c53715b90d4f5a49589cafd15d6",
+          "text": "- Test observable behavior and public contracts, not private implementation\n  details. A refactor that preserves the contract should not require rewriting\n  the tests."
+        },
+        {
+          "scoped_id": "com.github.haexmas.atoms.general-coding/general-coding",
+          "text_hash": "7a1a0eeaac59bc038091024ce18548618623c02b59b90c1111d5e43808366c25",
+          "text": "- Add or update tests with behavior changes. Test observable behavior and\n  important failure modes, not private implementation details. A test is\n  useful only when it can fail for a real regression."
         }
       ]
     }
