@@ -32,56 +32,7 @@
       "com.github.haexmas.atoms.spaex-constitution/version-bump-rules-follow-semver": "34bc8e69c3839756c503053f6ac39d3adb427937bc7eadb628c16f87a273e594"
     }
   },
-  "open": [
-    {
-      "kind": "duplicate",
-      "summary": "Both instruct the agent to test observable behavior and public contracts rather than private implementation details.",
-      "passages": [
-        {
-          "scoped_id": "com.github.haexmas.atoms.coding-guideline-javascript-typescript/javascript-typescript-testing",
-          "text_hash": "237398bdef10e44624fc1c104f6f542198af90e80cbbc4600da1d8a58f4b3c2b",
-          "text": "- Test observable behavior and public contracts, not the exact arrangement of\n  private functions or implementation details. A refactor that preserves the\n  contract should not require rewriting the test suite."
-        },
-        {
-          "scoped_id": "com.github.haexmas.atoms.general-coding/general-coding",
-          "text_hash": "7a1a0eeaac59bc038091024ce18548618623c02b59b90c1111d5e43808366c25",
-          "text": "- Add or update tests with behavior changes. Test observable behavior and\n  important failure modes, not private implementation details. A test is\n  useful only when it can fail for a real regression."
-        }
-      ]
-    },
-    {
-      "kind": "duplicate",
-      "summary": "Both instruct the agent to run the formatter, linter or static checks and relevant tests before handoff and not to claim unrun checks passed.",
-      "passages": [
-        {
-          "scoped_id": "com.github.haexmas.atoms.coding-guideline-python/python",
-          "text_hash": "a9ff15093b69f5a4fe89017c215c61c46552d54f7f4a9f636b30160a3b25ecd7",
-          "text": "- Before handing off a change, run the project's formatter, linter, type\n  checker, and relevant tests. When no project-specific commands exist, a\n  reasonable baseline is `python -m compileall`, the configured test command,\n  and the configured static checks; do not claim checks passed without running\n  them."
-        },
-        {
-          "scoped_id": "com.github.haexmas.atoms.general-coding/general-coding",
-          "text_hash": "4faee003478985615514c17ece6d238eb07bc12d72f63b3166afe8064a186711",
-          "text": "- Before handoff, run the repository's formatter, static checks, and relevant\n  tests. Report what was run and any checks that were unavailable or skipped;\n  do not turn a green-looking diff into an unverified claim."
-        }
-      ]
-    },
-    {
-      "kind": "duplicate",
-      "summary": "Both instruct the agent to test observable behavior and public contracts rather than private implementation details.",
-      "passages": [
-        {
-          "scoped_id": "com.github.haexmas.atoms.coding-guideline-python/python-testing",
-          "text_hash": "b40d11822dc2a8a89a8a9bb2f1675146f0eb6c53715b90d4f5a49589cafd15d6",
-          "text": "- Test observable behavior and public contracts, not private implementation\n  details. A refactor that preserves the contract should not require rewriting\n  the tests."
-        },
-        {
-          "scoped_id": "com.github.haexmas.atoms.general-coding/general-coding",
-          "text_hash": "7a1a0eeaac59bc038091024ce18548618623c02b59b90c1111d5e43808366c25",
-          "text": "- Add or update tests with behavior changes. Test observable behavior and\n  important failure modes, not private implementation details. A test is\n  useful only when it can fail for a real regression."
-        }
-      ]
-    }
-  ],
+  "open": [],
   "decisions": {
     "0d2cd399b9a119a03b600e3c906bec535f03641b52dd6e089d8956afaee1d350": {
       "kind": "duplicate",
@@ -124,6 +75,28 @@
       },
       "asked_at": "2026-11-22T23:36:39Z",
       "answered_at": "2026-11-22T23:36:39Z"
+    },
+    "fbd22043b9628a5a9f4f7074803d2f9bd138c34657cdadb0098d874f3904a648": {
+      "kind": "duplicate",
+      "summary": "Both state that regenerating the git-ignored graphify-out cache is not authoring a change and may run in the primary checkout.",
+      "passages": [
+        {
+          "scoped_id": "com.github.haexmas.atoms.general-coding/general-coding",
+          "text_hash": "0421d29a66af9b4bd036d22f6f6ce8bb307c0ee27e11ca3ea4090826cf90b9fe",
+          "text": "- Regenerating git-ignored tool output or caches (for example a code-graph\n  index such as `graphify-out/`) is not authoring a change. It may run in any\n  checkout, including the primary one."
+        },
+        {
+          "scoped_id": "com.github.haexmas.atoms.graphify-first-authoring/graphify-first-authoring",
+          "text_hash": "79b609889144ee4c93f9161437535d13bf7022ce43fb3e575bff9f4ad6237c00",
+          "text": "   - Where the project requires authoring in a linked worktree, the worktree you author in is a linked worktree and takes the snapshot path. The tracked-branch bootstrap and refresh below apply to a checkout on a tracked branch, typically the primary one. Their only write is the git-ignored `graphify-out/` cache, which is generated output: it is not part of any change and not an instruction artifact."
+        }
+      ],
+      "choice": {
+        "kind": "keep_all"
+      },
+      "asked_at": "2026-12-07T15:11:35Z",
+      "answered_at": "2026-12-07T15:11:38Z",
+      "match_mode": "exact"
     }
   }
 }

@@ -1,5 +1,5 @@
 {
-  "generation_id": "g_20261207T145446Z_e3b0",
+  "generation_id": "g_20261207T150813Z_e3b0",
   "molecules": [
     {
       "id": "com.github.haexmas.atoms.ast-grep",
@@ -42,7 +42,7 @@
       "source": "https://github.com/haexmas/atoms"
     },
     {
-      "hook_status": "ok",
+      "hook_status": "skipped",
       "id": "com.github.haexmas.atoms.graphify-first-authoring",
       "paths": [
         ".spaex/constitution.md"
