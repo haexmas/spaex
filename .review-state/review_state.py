@@ -74,7 +74,7 @@ def _git_config(key: str) -> str:
 
 
 def _require_clean(allow_dirty: bool) -> None:
-    if not allow_dirty and _git("status", "--porcelain", "--untracked-files=no"):
+    if not allow_dirty and _git("status", "--porcelain"):
         raise LedgerError(
             "the working tree has uncommitted changes: review a commit, or pass --allow-dirty"
         )
