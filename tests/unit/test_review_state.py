@@ -1,39 +1,196 @@
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
+
+SCRIPT = Path(__file__).parents[2] / ".review-state" / "review_state.py"
 
 
-def test_reconcile_refuses_untracked_files(tmp_path: Path) -> None:
-    script = Path(__file__).parents[2] / ".review-state" / "review_state.py"
+def _git(repo: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
+    )
+    return result.stdout.strip()
+
+
+def _repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
     repo.mkdir()
     subprocess.run(["git", "init", str(repo)], check=True, capture_output=True, text=True)
-    subprocess.run(
-        ["git", "-C", str(repo), "config", "user.name", "Test"], check=True
-    )
-    subprocess.run(
-        ["git", "-C", str(repo), "config", "user.email", "test@example.invalid"], check=True
-    )
+    _git(repo, "config", "user.name", "Test")
+    _git(repo, "config", "user.email", "test@example.invalid")
     (repo / ".review-state").mkdir()
-    (repo / ".review-state" / "review_state.py").write_bytes(script.read_bytes())
-    subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
-    subprocess.run(
-        ["git", "-C", str(repo), "commit", "-m", "test: create clean repository"],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    (repo / "untracked.py").write_text("value = 1\n", encoding="utf-8")
+    (repo / ".review-state" / "review_state.py").write_bytes(SCRIPT.read_bytes())
+    (repo / "sample.py").write_text("value = 1\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "test: create clean repository")
+    return repo
 
-    result = subprocess.run(
-        [sys.executable, str(repo / ".review-state" / "review_state.py"), "reconcile"],
+
+def _run(repo: Path, *args: str, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(repo / ".review-state" / "review_state.py"), *args],
         cwd=repo,
+        input=input_text,
         capture_output=True,
         text=True,
         check=False,
     )
 
+
+def _finding(
+    *, anchor: str = "value = 1", title: str = "Incorrect value", details: str = "A defect."
+) -> dict[str, Any]:
+    return {
+        "file": "sample.py",
+        "anchor": anchor,
+        "title": title,
+        "details": details,
+        "tag": "bug",
+        "severity": 2,
+        "confidence": 9,
+        "start_line": 1,
+    }
+
+
+def _record(repo: Path, findings: list[dict[str, Any]]) -> dict[str, Any]:
+    head = _git(repo, "rev-parse", "HEAD")
+    result = _run(
+        repo,
+        "record",
+        "--scope",
+        "pr-test",
+        "--reviewed",
+        head,
+        input_text=json.dumps(findings),
+    )
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def _commit(repo: Path, path: str) -> None:
+    _git(repo, "add", path)
+    _git(repo, "commit", "-m", "test: update reviewed source")
+
+
+def test_record_rejects_untracked_anchor_files(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    (repo / "untracked.py").write_text("value = 1\n", encoding="utf-8")
+
+    result = _run(
+        repo,
+        "record",
+        "--scope",
+        "pr-test",
+        "--reviewed",
+        _git(repo, "rev-parse", "HEAD"),
+        input_text=json.dumps([_finding() | {"file": "untracked.py"}]),
+    )
+
     assert result.returncode == 2
-    assert "working tree has uncommitted changes" in result.stderr
+    assert "finding anchors must refer to a tracked file" in result.stderr
+
+
+def test_record_rejects_ignored_anchor_files(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    (repo / ".gitignore").write_text("ignored.py\n", encoding="utf-8")
+    _commit(repo, ".gitignore")
+    (repo / "ignored.py").write_text("value = 1\n", encoding="utf-8")
+
+    result = _run(
+        repo,
+        "record",
+        "--scope",
+        "pr-test",
+        "--reviewed",
+        _git(repo, "rev-parse", "HEAD"),
+        input_text=json.dumps([_finding() | {"file": "ignored.py"}]),
+    )
+
+    assert result.returncode == 2
+    assert "finding anchors must refer to a tracked file" in result.stderr
+
+
+def test_reconcile_keeps_deleted_anchor_open_for_inspection(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    (repo / "sample.py").unlink()
+    _commit(repo, "sample.py")
+    _record(repo, [_finding()])
+
+    result = _run(repo, "reconcile", "--scope", "pr-test")
+
+    assert json.loads(result.stdout)["needs_review"][0]["id"] == "RV-1"
+    prior = json.loads(_run(repo, "prior", "--scope", "pr-test").stdout)
+    assert [entry["id"] for entry in prior["open"]] == ["RV-1"]
+    assert prior["fixed"] == []
+
+
+def test_reconcile_keeps_changed_anchor_open_for_inspection(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    _record(repo, [_finding()])
+    (repo / "sample.py").write_text("value = 2\n", encoding="utf-8")
+    _commit(repo, "sample.py")
+
+    result = _run(repo, "reconcile", "--scope", "pr-test")
+
+    assert json.loads(result.stdout)["needs_review"][0]["id"] == "RV-1"
+    prior = json.loads(_run(repo, "prior", "--scope", "pr-test").stdout)
+    assert [entry["id"] for entry in prior["open"]] == ["RV-1"]
+
+
+def test_same_anchor_keeps_distinct_findings_and_deduplicates_repeats(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    first = _finding()
+    second = _finding(title="Missing validation", details="A separate defect.")
+
+    result = _record(repo, [first, second, first])
+
+    assert [entry["title"] for entry in result["new"]] == [
+        "Incorrect value",
+        "Missing validation",
+    ]
+
+
+def test_reopened_finding_clears_resolution_and_old_thread(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    finding = _finding()
+    _record(repo, [finding])
+    assert _run(repo, "link", "RV-1", "--scope", "pr-test", "--thread", "thread-1").returncode == 0
+    assert _run(repo, "fix", "RV-1", "--scope", "pr-test").returncode == 0
+
+    reopened = _record(repo, [finding])["reopened"][0]
+    assert reopened["resolution"] is None
+    assert reopened["thread"] is None
+
+    threads = _run(
+        repo,
+        "threads",
+        "--scope",
+        "pr-test",
+        input_text=json.dumps([{"thread": "thread-1", "resolved": True}]),
+    )
+    assert json.loads(threads.stdout)["unknown"] == ["thread-1"]
+    prior = json.loads(_run(repo, "prior", "--scope", "pr-test").stdout)
+    assert [entry["id"] for entry in prior["open"]] == ["RV-1"]
+
+
+def test_rejected_finding_keeps_prior_anchor_identity_after_match(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    finding = _finding()
+    _record(repo, [finding])
+    result = _run(
+        repo, "reject", "RV-1", "--scope", "pr-test", "--reason", "not a defect"
+    )
+    assert result.returncode == 0
+
+    (repo / "sample.py").write_text("value = 2\n", encoding="utf-8")
+    _commit(repo, "sample.py")
+    moved = _finding(anchor="value = 2") | {"matches": "RV-1"}
+    assert _record(repo, [moved])["suppressed"][0]["id"] == "RV-1"
+
+    (repo / "sample.py").write_text("value = 1\n", encoding="utf-8")
+    _commit(repo, "sample.py")
+    assert _record(repo, [finding])["suppressed"][0]["id"] == "RV-1"
