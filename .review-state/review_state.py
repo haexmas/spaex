@@ -1,24 +1,12 @@
 """Ledger of review findings across repeated reviews of one branch or pull request.
 
 A reviewer that runs again on the same branch must not raise what the author
-fixed or the operator rejected. This script keeps the findings of each branch in
-the Git directory (``<git-common-dir>/review-state/<scope>.json``), shared by
-all worktrees of a clone and never part of the working tree or of a commit.
+fixed or the operator rejected. This script keeps branch findings in
+``<git-common-dir>/review-state/<scope>.json``: shared by the clone's worktrees,
+outside the working tree and commits.
 
-Commands (all print JSON, except ``status``):
-
-    reconcile            mark open findings whose code is gone as fixed
-    prior                what an earlier review found, for the next reviewer
-    record --reviewed SHA   read a JSON array of findings on stdin, sort them
-    link ID --thread T   remember the review thread a finding was posted as
-    threads              read the state of those threads on stdin: a thread the
-                         author resolved closes its finding
-    reject ID --reason   a person rejects a finding; it is not reported again
-    fix ID               a person marks a finding fixed
-    reopen ID            take a fixed or rejected finding back
-    status               the ledger as one line per finding
-    forget               delete the ledger of this scope
-
+Commands: ``reconcile`` (list missing anchors for review), ``prior``, ``record``,
+``link``, ``threads``, ``reject``, ``fix``, ``reopen``, ``status`` and ``forget``.
 ``reconcile``, ``record`` and ``threads`` compare findings with the files, so
 they refuse a working tree with uncommitted changes (``--allow-dirty``); and
 ``record`` refuses when HEAD is not the commit the review was made against.
@@ -28,6 +16,9 @@ lines it concerns, compared with whitespace and blank lines ignored. The line
 numbers and the wording may change between runs; the anchor decides.
 """
 
+# Wrapped at 100 columns and left alone by formatters: this file is delivered into
+# repositories whose ruff is configured for 88, 100 or other line lengths.
+# fmt: off
 from __future__ import annotations
 
 import argparse
@@ -74,7 +65,7 @@ def _git_config(key: str) -> str:
 
 
 def _require_clean(allow_dirty: bool) -> None:
-    if not allow_dirty and _git("status", "--porcelain"):
+    if not allow_dirty and _git("status", "--porcelain", "--untracked-files=no"):
         raise LedgerError(
             "the working tree has uncommitted changes: review a commit, or pass --allow-dirty"
         )
@@ -104,7 +95,13 @@ def normalize(text: str) -> list[str]:
     return [line for line in lines if line]
 
 
-def fingerprint(file: str, anchor: list[str]) -> str:
+def fingerprint(file: str, anchor: list[str], title: str, details: str) -> str:
+    identity = json.dumps([file, anchor, title, details], ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(identity.encode()).hexdigest()[:16]
+
+
+def _legacy_fingerprint(file: str, anchor: list[str]) -> str:
+    """Fingerprint used by version 1 ledgers, which matched only file and anchor."""
     return hashlib.sha256("\n".join([file, *anchor]).encode()).hexdigest()[:16]
 
 
@@ -201,13 +198,20 @@ def parse_finding(raw: Any, index: int) -> dict[str, Any]:
         raise LedgerError(
             f"{where}: `start_line` and `end_line` must be lines, end not before start"
         )
-    _repo_file(file)  # refuses a path that leaves the repository
+    path = _repo_file(file)  # refuses a path that leaves the repository
+    if path is not None:
+        try:
+            _git("ls-files", "--error-unmatch", "--", file)
+        except LedgerError as error:
+            raise LedgerError(f"{file}: finding anchors must refer to a tracked file") from error
+    title = _require(raw, "title", str, where)
+    details = _require(raw, "details", str, where)
     return {
         "file": file,
         "anchor": anchor,
-        "fingerprint": fingerprint(file, anchor),
-        "title": _require(raw, "title", str, where),
-        "details": _require(raw, "details", str, where),
+        "fingerprint": fingerprint(file, anchor, title, details),
+        "title": title,
+        "details": details,
         "tag": raw["tag"],
         "severity": severity,
         "confidence": confidence,
@@ -240,12 +244,11 @@ def _resolve(
 
 
 def reconcile(ledger: dict[str, Any]) -> dict[str, Any]:
-    fixed = []
+    needs_review = []
     for entry in ledger["findings"]:
         if entry["status"] == OPEN and not anchor_present(entry["file"], entry["anchor"]):
-            _resolve(ledger, entry, FIXED, "reconcile", "the code the finding concerns is gone")
-            fixed.append(_summary(entry))
-    return {"fixed": fixed}
+            needs_review.append(_summary(entry))
+    return {"needs_review": needs_review}
 
 
 def prior(ledger: dict[str, Any]) -> dict[str, Any]:
@@ -273,7 +276,13 @@ def record(
         if finding["confidence"] < min_confidence:
             out["below_threshold"] += 1
             continue
-        known = {e["fingerprint"]: e for e in entries}
+        known: dict[str, dict[str, Any]] = {}
+        for existing in entries:
+            identities = [existing["fingerprint"], *existing.get("aliases", [])]
+            if existing["title"] == finding["title"] and existing["details"] == finding["details"]:
+                identities.append(_legacy_fingerprint(existing["file"], existing["anchor"]))
+            for identity in identities:
+                known.setdefault(identity, existing)
         entry = (
             _find(ledger, finding["matches"])
             if finding["matches"]
@@ -292,15 +301,23 @@ def record(
                 "seen": 0,
             }
             entry["thread"] = None
+            entry["aliases"] = []
             entries.append(entry)
             bucket = "new"
         elif entry["status"] == REJECTED:
             bucket = "suppressed"
         elif entry["status"] == FIXED:
             entry["status"], entry["reopened"], bucket = OPEN, entry["reopened"] + 1, "reopened"
+            entry.pop("resolution", None)
+            entry["thread"] = None
         else:
             bucket = "still_open"
         # The wording stays as it was first reported; only where the code is moves on.
+        previous_fingerprint = entry.get("fingerprint")
+        if previous_fingerprint and previous_fingerprint != finding["fingerprint"]:
+            aliases = entry.setdefault("aliases", [])
+            if previous_fingerprint not in aliases:
+                aliases.append(previous_fingerprint)
         entry.update(
             {k: finding[k] for k in ("file", "anchor", "fingerprint", "start_line", "end_line")}
         )
@@ -459,6 +476,7 @@ def run(args: argparse.Namespace) -> Any:
         elif args.command == "reopen":
             entry["status"] = OPEN
             entry.pop("resolution", None)
+            entry["thread"] = None
             result = _summary(entry)
         else:
             status = REJECTED if args.command == "reject" else FIXED

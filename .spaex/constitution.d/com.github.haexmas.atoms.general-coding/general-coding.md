@@ -42,8 +42,11 @@ understand, verify, change, and remove safely.
   or one-line change. A human reviews and merges the pull request.
 - Pushing and opening a pull request publish work outside this machine. Do both
   when the operator asked for the change to be delivered; otherwise commit on the
-  topic branch, then ask once before pushing. If the push or the pull request
-  fails (no permission, no network, protected branch rules), stop and report it.
+  topic branch, then ask once before pushing. If a push or pull request fails because the active account lacks permission,
+  follow the GitHub account retry rule and try the other already-logged-in
+  accounts authorized for the operation. Stop and report the failure only
+  after those retries fail. For failures that do not call for account retries,
+  such as no network or branch protection, stop and report it.
   A local merge is never the fallback.
 - Remove the worktree and the topic branch only after the pull request has been
   merged or closed. A repository without a remote has no pull request: merge the
