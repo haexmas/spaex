@@ -1,5 +1,14 @@
 # Changelog
 
+## [7.0.2](https://github.com/haexmas/spaex/compare/v7.0.1...v7.0.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **review-state:** include untracked files in cleanliness check ([3dfbeef](https://github.com/haexmas/spaex/commit/3dfbeef9fa9e0d8c05e14a91e5dbe0d9a67beef9))
+* **review-state:** serialize ledger updates across worktrees ([4326612](https://github.com/haexmas/spaex/commit/4326612f09017f9126df3b19673ed04d97a6da07))
+* **spaex:** adopt corrected review ledger rules ([43f2279](https://github.com/haexmas/spaex/commit/43f2279f777b270d45a38c967d34c486f5032ad8))
+
 ## [7.0.1](https://github.com/haexmas/spaex/compare/v7.0.0...v7.0.1) (2026-12-06)
 
 
