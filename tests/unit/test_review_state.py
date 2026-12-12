@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 SCRIPT = Path(__file__).parents[2] / ".review-state" / "review_state.py"
+LOCK_SCRIPT = SCRIPT.with_name("ledger_lock.py")
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -24,6 +25,7 @@ def _repo(tmp_path: Path) -> Path:
     _git(repo, "config", "user.email", "test@example.invalid")
     (repo / ".review-state").mkdir()
     (repo / ".review-state" / "review_state.py").write_bytes(SCRIPT.read_bytes())
+    (repo / ".review-state" / "ledger_lock.py").write_bytes(LOCK_SCRIPT.read_bytes())
     (repo / "sample.py").write_text("value = 1\n", encoding="utf-8")
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "test: create clean repository")

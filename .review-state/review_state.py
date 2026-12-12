@@ -1,19 +1,14 @@
-"""Ledger of review findings across repeated reviews of one branch or pull request.
+"""Ledger of review findings on a branch or pull request.
 
-A reviewer that runs again on the same branch must not raise what the author
-fixed or the operator rejected. This script keeps branch findings in
-``<git-common-dir>/review-state/<scope>.json``: shared by the clone's worktrees,
-outside the working tree and commits.
+It keeps findings in ``<git-common-dir>/review-state/<scope>.json``, shared by
+worktrees and outside commits, so reviews do not repeat fixed or rejected issues.
+Commands are ``reconcile``, ``prior``, ``record``, ``link``, ``threads``,
+``reject``, ``fix``, ``reopen``, ``status`` and ``forget``. Reconcile, record and
+threads require a clean tree unless ``--allow-dirty``; record also requires HEAD
+to match the reviewed commit before and after reading findings.
 
-Commands: ``reconcile`` (list missing anchors for review), ``prior``, ``record``,
-``link``, ``threads``, ``reject``, ``fix``, ``reopen``, ``status`` and ``forget``.
-``reconcile``, ``record`` and ``threads`` compare findings with the files, so
-they refuse a working tree with uncommitted changes (``--allow-dirty``); and
-``record`` refuses when HEAD is not the commit the review was made against.
-
-A finding is identified by its file and its ``anchor``: the verbatim source
-lines it concerns, compared with whitespace and blank lines ignored. The line
-numbers and the wording may change between runs; the anchor decides.
+A finding is identified by its file and verbatim ``anchor`` lines, normalized
+for whitespace; line numbers and wording may change between reviews.
 """
 
 # Wrapped at 100 columns and left alone by formatters: this file is delivered into
@@ -32,6 +27,8 @@ import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from ledger_lock import ledger_lock
 
 SCHEMA_VERSION = 1
 DEFAULT_MIN_CONFIDENCE = 7
@@ -446,44 +443,47 @@ def _stdin_json() -> Any:
 
 def run(args: argparse.Namespace) -> Any:
     path = _ledger_path(args.scope)
-    if args.command == "forget":
-        path.unlink(missing_ok=True)
-        return {"forgotten": path.name}
-    ledger = load(path, args.scope)
-    if args.command == "status":
-        return _status_lines(ledger)
-    if args.command == "prior":
-        return prior(ledger)
-    if args.command in ("reconcile", "record", "threads"):
-        _require_clean(args.allow_dirty)
-    if args.command == "reconcile":
-        result = reconcile(ledger)
-    elif args.command == "record":
-        if not DEFAULT_MIN_CONFIDENCE <= args.min_confidence <= 10:
-            raise LedgerError("--min-confidence must be from 7 to 10")
-        head = _reviewed_head(args.reviewed)
-        raw = _stdin_json()
-        if not isinstance(raw, list):
-            raise LedgerError("stdin must be a JSON array of findings")
-        findings = [parse_finding(item, i) for i, item in enumerate(raw)]
-        result = record(ledger, findings, args.min_confidence, head)
-    elif args.command == "threads":
-        result = apply_threads(ledger, parse_thread_states(_stdin_json()))
-    else:
-        entry = _find(ledger, args.id)
-        if args.command == "link":
-            result = link(ledger, entry, args.thread)
-        elif args.command == "reopen":
-            entry["status"] = OPEN
-            entry.pop("resolution", None)
-            entry["thread"] = None
-            result = _summary(entry)
+    with ledger_lock(path):
+        if args.command == "forget":
+            path.unlink(missing_ok=True)
+            return {"forgotten": path.name}
+        ledger = load(path, args.scope)
+        if args.command == "status":
+            return _status_lines(ledger)
+        if args.command == "prior":
+            return prior(ledger)
+        if args.command in ("reconcile", "record", "threads"):
+            _require_clean(args.allow_dirty)
+        if args.command == "reconcile":
+            result = reconcile(ledger)
+        elif args.command == "record":
+            if not DEFAULT_MIN_CONFIDENCE <= args.min_confidence <= 10:
+                raise LedgerError("--min-confidence must be from 7 to 10")
+            head = _reviewed_head(args.reviewed)
+            raw = _stdin_json()
+            if not isinstance(raw, list):
+                raise LedgerError("stdin must be a JSON array of findings")
+            findings = [parse_finding(item, i) for i, item in enumerate(raw)]
+            if _reviewed_head(head) != head:
+                raise LedgerError("the branch moved while reading findings; review again")
+            result = record(ledger, findings, args.min_confidence, head)
+        elif args.command == "threads":
+            result = apply_threads(ledger, parse_thread_states(_stdin_json()))
         else:
-            status = REJECTED if args.command == "reject" else FIXED
-            _resolve(ledger, entry, status, _person(args), args.reason or "marked fixed")
-            result = _summary(entry)
-    save(path, ledger)
-    return result
+            entry = _find(ledger, args.id)
+            if args.command == "link":
+                result = link(ledger, entry, args.thread)
+            elif args.command == "reopen":
+                entry["status"] = OPEN
+                entry.pop("resolution", None)
+                entry["thread"] = None
+                result = _summary(entry)
+            else:
+                status = REJECTED if args.command == "reject" else FIXED
+                _resolve(ledger, entry, status, _person(args), args.reason or "marked fixed")
+                result = _summary(entry)
+        save(path, ledger)
+        return result
 
 
 def main(argv: list[str] | None = None) -> int:
