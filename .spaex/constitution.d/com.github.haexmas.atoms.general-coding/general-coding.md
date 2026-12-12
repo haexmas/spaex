@@ -39,7 +39,9 @@ understand, verify, change, and remove safely.
   branch. Push the topic branch and open the pull request. Do not merge,
   fast-forward, or rebase the topic branch into the default branch locally, and
   do not commit or push to the default branch directly, even for a documentation
-  or one-line change. A human reviews and merges the pull request.
+  or one-line change. The pull request itself MAY be merged by a human or by an
+  agent, on the hosting platform, once the repository's merge requirements
+  (required reviews, passing checks, branch protection) are met.
 - Pushing and opening a pull request publish work outside this machine. Do both
   when the operator asked for the change to be delivered; otherwise commit on the
   topic branch, then ask once before pushing. If a push or pull request fails because the active account lacks permission,
