@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.0.4](https://github.com/haexmas/spaex/compare/v7.0.3...v7.0.4) (2026-12-13)
+
+
+### Bug Fixes
+
+* **review-state:** preserve duplicate-key diagnostic ([d917121](https://github.com/haexmas/spaex/commit/d91712142ba4b7272cdc9bdb766e478aa5cc7080))
+
 ## [7.0.3](https://github.com/haexmas/spaex/compare/v7.0.2...v7.0.3) (2026-12-13)
 
 
