@@ -41,7 +41,7 @@ def _valid_entry(entry: Any) -> bool:
         not isinstance(entry.get(key), int) or isinstance(entry[key], bool) for key in integers
     ):
         return False
-    if (
+    return not (
         entry["status"] not in (OPEN, FIXED, REJECTED)
         or not isinstance(entry["anchor"], list)
         or not all(isinstance(line, str) and line for line in entry["anchor"])
@@ -66,9 +66,7 @@ def _valid_entry(entry: Any) -> bool:
             not isinstance(entry["resolution"].get(key), str)
             for key in ("by", "reason", "at")
         )
-    ):
-        return False
-    return True
+    )
 
 
 def _adopt_legacy_keys(ledger: Any) -> None:

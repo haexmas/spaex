@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 SCRIPT = Path(__file__).parents[2] / ".review-state" / "review_state.py"
-LOCK_SCRIPT = SCRIPT.with_name("ledger_lock.py")
+STORE_SCRIPT = SCRIPT.with_name("ledger_store.py")
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -25,7 +25,7 @@ def _repo(tmp_path: Path) -> Path:
     _git(repo, "config", "user.email", "test@example.invalid")
     (repo / ".review-state").mkdir()
     (repo / ".review-state" / "review_state.py").write_bytes(SCRIPT.read_bytes())
-    (repo / ".review-state" / "ledger_lock.py").write_bytes(LOCK_SCRIPT.read_bytes())
+    (repo / ".review-state" / "ledger_store.py").write_bytes(STORE_SCRIPT.read_bytes())
     (repo / "sample.py").write_text("value = 1\n", encoding="utf-8")
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "test: create clean repository")
@@ -34,7 +34,7 @@ def _repo(tmp_path: Path) -> Path:
 
 def _run(repo: Path, *args: str, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, str(repo / ".review-state" / "review_state.py"), *args],
+        [sys.executable, "-B", str(repo / ".review-state" / "review_state.py"), *args],
         cwd=repo,
         input=input_text,
         capture_output=True,
@@ -48,6 +48,7 @@ def _finding(
 ) -> dict[str, Any]:
     return {
         "file": "sample.py",
+        "key": title.lower().replace(" ", "-"),
         "anchor": anchor,
         "title": title,
         "details": details,
@@ -87,6 +88,7 @@ def test_record_rejects_untracked_anchor_files(tmp_path: Path) -> None:
         "record",
         "--scope",
         "pr-test",
+        "--allow-dirty",
         "--reviewed",
         _git(repo, "rev-parse", "HEAD"),
         input_text=json.dumps([_finding() | {"file": "untracked.py"}]),
@@ -154,6 +156,27 @@ def test_same_anchor_keeps_distinct_findings_and_deduplicates_repeats(tmp_path: 
         "Incorrect value",
         "Missing validation",
     ]
+
+
+def test_record_rejects_one_key_for_distinct_findings(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    first = _finding()
+    second = _finding(anchor="value = 2", title="Missing validation") | {
+        "key": first["key"]
+    }
+
+    result = _run(
+        repo,
+        "record",
+        "--scope",
+        "pr-test",
+        "--reviewed",
+        _git(repo, "rev-parse", "HEAD"),
+        input_text=json.dumps([first, second]),
+    )
+
+    assert result.returncode == 2
+    assert "finding key 'incorrect-value' is used for multiple problems" in result.stderr
 
 
 def test_reopened_finding_clears_resolution_and_old_thread(tmp_path: Path) -> None:
