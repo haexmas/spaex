@@ -251,14 +251,14 @@ def test_record_migrates_v1_rejection_and_preserves_its_identity(tmp_path: Path)
     assert migrated["findings"][0]["problem_key"] == finding["key"]
 
 
-def test_record_keeps_the_existing_shared_lock_filename(tmp_path: Path) -> None:
+def test_record_keeps_both_shared_lock_filenames(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     _record(repo, [_finding()])
     scope_hash = hashlib.sha256(b"pr-test").hexdigest()[:6]
     lock_dir = repo / ".git" / "review-state"
 
     assert (lock_dir / f"pr-test-{scope_hash}.lock").is_file()
-    assert not (lock_dir / f"pr-test-{scope_hash}.json.lock").exists()
+    assert (lock_dir / f"pr-test-{scope_hash}.json.lock").is_file()
 
 
 def test_record_does_not_dirty_a_checkout_without_pycache_ignore(tmp_path: Path) -> None:
