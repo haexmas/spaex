@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.0.3](https://github.com/haexmas/spaex/compare/v7.0.2...v7.0.3) (2026-12-13)
+
+
+### Bug Fixes
+
+* **review-state:** preserve ledger compatibility and cleanliness ([da46b4d](https://github.com/haexmas/spaex/commit/da46b4dd29d31c8e528fda82df3a31f1e74ee2b9))
+* **review-state:** reject duplicate keys and update fixtures ([83b39c5](https://github.com/haexmas/spaex/commit/83b39c5dd0fbbc8e42180bb437ddf46865836cb9))
+
 ## [7.0.2](https://github.com/haexmas/spaex/compare/v7.0.1...v7.0.2) (2026-12-12)
 
 
