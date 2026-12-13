@@ -451,6 +451,13 @@ def run(args: argparse.Namespace) -> Any:
         if args.command == "record":
             head = _reviewed_head(args.reviewed)
             findings = [parse_finding(item, i) for i, item in enumerate(raw_findings)]
+            keys: dict[str, dict[str, Any]] = {}
+            for finding in findings:
+                previous = keys.setdefault(finding["problem_key"], finding)
+                if previous != finding:
+                    raise LedgerError(
+                        f"finding key {finding['problem_key']!r} is used for multiple problems"
+                    )
         ledger = load(path, _scope_name(args.scope))
         if args.command == "status":
             return _status_lines(ledger)
