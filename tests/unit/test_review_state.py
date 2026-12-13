@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -34,7 +35,7 @@ def _repo(tmp_path: Path) -> Path:
 
 def _run(repo: Path, *args: str, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, "-B", str(repo / ".review-state" / "review_state.py"), *args],
+        [sys.executable, str(repo / ".review-state" / "review_state.py"), *args],
         cwd=repo,
         input=input_text,
         capture_output=True,
@@ -177,6 +178,94 @@ def test_record_rejects_one_key_for_distinct_findings(tmp_path: Path) -> None:
 
     assert result.returncode == 2
     assert "finding key 'incorrect-value' is used for multiple problems" in result.stderr
+
+
+def test_record_migrates_v1_rejection_and_preserves_its_identity(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    finding = _finding()
+    legacy_fingerprint = hashlib.sha256(
+        json.dumps(
+            [finding["file"], [finding["anchor"]], finding["title"], finding["details"]],
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode()
+    ).hexdigest()[:16]
+    scope_hash = hashlib.sha256(b"pr-test").hexdigest()[:6]
+    ledger_path = repo / ".git" / "review-state" / f"pr-test-{scope_hash}.json"
+    ledger_path.parent.mkdir(parents=True)
+    ledger_path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "scope": f"pr-test-{scope_hash}",
+                "round": 1,
+                "findings": [
+                    {
+                        "id": "RV-1",
+                        "file": finding["file"],
+                        "anchor": [finding["anchor"]],
+                        "fingerprint": legacy_fingerprint,
+                        "title": finding["title"],
+                        "details": finding["details"],
+                        "tag": finding["tag"],
+                        "severity": finding["severity"],
+                        "confidence": finding["confidence"],
+                        "start_line": 1,
+                        "end_line": 1,
+                        "status": "rejected",
+                        "first_round": 1,
+                        "last_round": 1,
+                        "reopened": 0,
+                        "seen": 1,
+                        "proposal": None,
+                        "thread": None,
+                        "aliases": [],
+                        "resolution": {
+                            "by": "operator",
+                            "reason": "not a defect",
+                            "round": 1,
+                            "at": "2026-01-01T00:00:00+00:00",
+                        },
+                    }
+                ],
+                "rounds": [{"round": 1, "head": "legacy-head"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = _run(
+        repo,
+        "record",
+        "--scope",
+        "pr-test",
+        "--reviewed",
+        _git(repo, "rev-parse", "HEAD"),
+        input_text=json.dumps([finding | {"matches": "RV-1"}]),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["suppressed"][0]["id"] == "RV-1"
+    migrated = json.loads(ledger_path.read_text(encoding="utf-8"))
+    assert migrated["version"] == 2
+    assert migrated["findings"][0]["problem_key"] == finding["key"]
+
+
+def test_record_keeps_the_existing_shared_lock_filename(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    _record(repo, [_finding()])
+    scope_hash = hashlib.sha256(b"pr-test").hexdigest()[:6]
+    lock_dir = repo / ".git" / "review-state"
+
+    assert (lock_dir / f"pr-test-{scope_hash}.lock").is_file()
+    assert not (lock_dir / f"pr-test-{scope_hash}.json.lock").exists()
+
+
+def test_record_does_not_dirty_a_checkout_without_pycache_ignore(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    _record(repo, [_finding()])
+
+    assert _git(repo, "status", "--porcelain", "--untracked-files=normal") == ""
 
 
 def test_reopened_finding_clears_resolution_and_old_thread(tmp_path: Path) -> None:

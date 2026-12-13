@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 OPEN, FIXED, REJECTED = "open", "fixed", "rejected"
 TAGS = {
     "bug",
@@ -88,7 +88,9 @@ def load(path: Path, scope: str) -> dict[str, Any]:
         return {"version": SCHEMA_VERSION, "scope": scope, "round": 0, "findings": []}
     try:
         ledger: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
-        _adopt_legacy_keys(ledger)
+        if isinstance(ledger, dict) and ledger.get("version") == 1:
+            _adopt_legacy_keys(ledger)
+            ledger["version"] = SCHEMA_VERSION
         valid = (
             isinstance(ledger, dict)
             and ledger.get("version") == SCHEMA_VERSION
@@ -128,7 +130,7 @@ def save(path: Path, ledger: dict[str, Any]) -> None:
 def locked(path: Path) -> Iterator[None]:
     """Hold an OS lock for this scope across the ledger's read-modify-write cycle."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    lock_path = path.with_suffix(path.suffix + ".lock")
+    lock_path = path.with_suffix(".lock")
     with lock_path.open("a+b") as lock_file:
         if sys.platform == "win32":
             import msvcrt

@@ -45,7 +45,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ledger_store import FIXED, OPEN, REJECTED, TAGS, LedgerError, load, locked, save
+# Consumers may not ignore bytecode caches, and the ledger requires a clean tree.
+sys.dont_write_bytecode = True
+
+from ledger_store import FIXED, OPEN, REJECTED, TAGS, LedgerError, load, locked, save  # noqa: E402
 
 DEFAULT_MIN_CONFIDENCE = 7
 MAX_ANCHOR_LINES = 20
