@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.0.5](https://github.com/haexmas/spaex/compare/v7.0.4...v7.0.5) (2026-12-14)
+
+
+### Bug Fixes
+
+* **review-state:** retain duplicate key error context ([3663fd3](https://github.com/haexmas/spaex/commit/3663fd358125156d7a42a79e0c362e197425ff16))
+
 ## [7.0.4](https://github.com/haexmas/spaex/compare/v7.0.3...v7.0.4) (2026-12-13)
 
 
