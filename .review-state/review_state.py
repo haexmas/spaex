@@ -24,10 +24,10 @@ they refuse a working tree with uncommitted changes (``--allow-dirty``); and
 ``record`` refuses when HEAD is not the commit the review was made against.
 
 A finding is identified by its stable ``key``, chosen by the reviewer once per
-problem and reused from ``prior``. Its ``anchor`` records
-the source location, compared with whitespace and blank lines ignored. Distinct
-findings may share an anchor; the line numbers and wording may change between
-runs without changing the finding's identity.
+problem and reused from ``prior``. Its ``anchor`` locates the code: whitespace and blank
+lines are ignored, and it must match exactly one place in the file (an anchor found in several
+places is refused, and a resolved thread then settles nothing). Distinct findings may share an
+anchor; line numbers and wording may change between runs without changing the identity.
 """
 
 # Wrapped at 100 columns and left alone by formatters: this file is delivered into
@@ -54,8 +54,10 @@ from ledger_store import (  # noqa: E402
     REJECTED,
     TAGS,
     LedgerError,
+    count_anchor,
     load,
     locked,
+    normalize,
     save,
     status_lines,
 )
@@ -101,12 +103,6 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def normalize(text: str) -> list[str]:
-    """Lines with runs of whitespace collapsed, blank lines dropped."""
-    lines = (" ".join(line.split()) for line in text.splitlines())
-    return [line for line in lines if line]
-
-
 def fingerprint(problem_key: str) -> str:
     return hashlib.sha256(problem_key.encode()).hexdigest()[:16]
 
@@ -133,13 +129,12 @@ def _repo_file(file: str) -> Path | None:
     return path if path.is_file() else None
 
 
-def anchor_present(file: str, anchor: list[str]) -> bool:
+def anchor_matches(file: str, anchor: list[str]) -> int:
+    """In how many places the anchor is found in the file: 0 gone, 1 located, more ambiguous."""
     path = _repo_file(file)
     if path is None:
-        return False
-    lines = normalize(path.read_text(encoding="utf-8", errors="replace"))
-    size = len(anchor)
-    return any(lines[i : i + size] == anchor for i in range(len(lines) - size + 1))
+        return 0
+    return count_anchor(path.read_text(encoding="utf-8", errors="replace"), anchor)
 
 
 def _require(raw: dict[str, Any], key: str, kind: type, where: str) -> Any:
@@ -180,6 +175,8 @@ def parse_finding(raw: Any, index: int) -> dict[str, Any]:
             _git("ls-files", "--error-unmatch", "--", file)
         except LedgerError as error:
             raise LedgerError(f"{file}: finding anchors must refer to a tracked file") from error
+        if anchor_matches(file, anchor) > 1:
+            raise LedgerError(f"{file}: anchor matches multiple locations; add more context")
     return {
         "file": file,
         "anchor": anchor,
@@ -235,7 +232,7 @@ def _resolve(
 def reconcile(ledger: dict[str, Any]) -> dict[str, Any]:
     needs_review = []
     for entry in ledger["findings"]:
-        if entry["status"] == OPEN and not anchor_present(entry["file"], entry["anchor"]):
+        if entry["status"] == OPEN and anchor_matches(entry["file"], entry["anchor"]) != 1:
             needs_review.append(_summary(entry))
     return {"needs_review": needs_review}
 
@@ -364,7 +361,10 @@ def apply_threads(ledger: dict[str, Any], states: list[dict[str, Any]]) -> dict[
         if entry is None:
             out["unknown"].append(state["thread"])
         elif state["resolved"] and entry["status"] == OPEN:
-            if anchor_present(entry["file"], entry["anchor"]):
+            matches = anchor_matches(entry["file"], entry["anchor"])
+            if matches > 1:
+                out.setdefault("ambiguous", []).append(_summary(entry))
+            elif matches == 1:
                 _resolve(
                     ledger,
                     entry,
@@ -454,9 +454,7 @@ def run(args: argparse.Namespace) -> Any:
             by_key: dict[str, dict[str, Any]] = {}
             for item in findings:
                 if by_key.setdefault(item["problem_key"], item) != item:
-                    raise LedgerError(
-                        f"finding key {item['problem_key']!r} is used for multiple problems"
-                    )
+                    raise LedgerError(f"key {item['problem_key']!r} is used for multiple problems")
         ledger = load(path, _scope_name(args.scope))
         if args.command == "status":
             return status_lines(ledger)
