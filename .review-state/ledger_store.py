@@ -126,6 +126,18 @@ def save(path: Path, ledger: dict[str, Any]) -> None:
     os.replace(tmp.name, path)
 
 
+def normalize(text: str) -> list[str]:
+    """Lines with runs of whitespace collapsed, blank lines dropped."""
+    lines = (" ".join(line.split()) for line in text.splitlines())
+    return [line for line in lines if line]
+
+
+def count_anchor(text: str, anchor: list[str]) -> int:
+    """How many places in ``text`` the anchor lines match, ignoring whitespace."""
+    lines, size = normalize(text), len(anchor)
+    return sum(lines[i : i + size] == anchor for i in range(len(lines) - size + 1))
+
+
 def status_lines(ledger: dict[str, Any]) -> str:
     rows = [f"scope {ledger['scope']}, round {ledger['round']}"]
     for e in ledger["findings"]:
