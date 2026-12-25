@@ -11,8 +11,10 @@ permissions:
   contents: read
 
 jobs:
-  # `code-checks` and `test (<os>)` are required status checks on main. Renaming
-  # one blocks every pull request until the branch protection is updated too.
+  # Required status checks on main: `code-checks`, `test (ubuntu-latest)` and
+  # `test (windows-latest)`. Renaming one blocks every pull request until the
+  # branch protection is updated too. macOS runs but is not required: GitHub
+  # often has no free runner for it.
   code-checks:
     name: code-checks
     runs-on: ubuntu-latest
