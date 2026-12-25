@@ -85,7 +85,8 @@ def test_unavailable_pinned_sha_refuses_untouched(
     monkeypatch.setenv("GIT_CONFIG_KEY_0", f"url.{publisher.as_uri()}.insteadOf")
     monkeypatch.setenv("GIT_CONFIG_VALUE_0", single_source_constitution_fixture["canonical"])
     if not cached:
-        shutil.rmtree(state_root)
+        # Moved, not deleted: git objects are read-only, which Windows refuses to delete.
+        state_root.rename(state_root.with_name("old-state"))
 
     manifest_path = consumer / ".spaex/manifest.json"
     data = json.loads(manifest_path.read_text())

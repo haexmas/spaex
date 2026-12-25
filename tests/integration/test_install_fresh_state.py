@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 from argparse import Namespace
 from pathlib import Path
@@ -17,6 +16,11 @@ _TOOL_ID = "com.example.publisher.tool"
 
 def _tool(category: str = "tooling") -> dict[str, object]:
     return {"path": "tool", "version": "1.0.0", "atoms": {category: [".tool/run.sh"]}}
+
+
+def _forget(directory: Path) -> None:
+    """Move a cache away; Windows refuses to delete git's read-only objects."""
+    directory.rename(directory.with_name(directory.name + "-gone"))
 
 
 def _redirect(monkeypatch: pytest.MonkeyPatch, targets: dict[str, Path]) -> None:
@@ -43,7 +47,7 @@ def test_install_fetches_the_pinned_revision(
     lock = (consumer / ".spaex/install.lock").read_bytes()
     _redirect(monkeypatch, {canonical: tmp_path / "publisher-working"})
 
-    shutil.rmtree(state_root)
+    _forget(state_root)
     if cached == "an older revision":
         clone = haex_add_helpers["clone_dir"](state_root, canonical)
         clone.mkdir(parents=True)
@@ -71,7 +75,7 @@ def test_a_git_hook_environment_does_not_redirect_the_fetch(
         source_url=canonical, molecule_ids=_TOOL_ID, revision=head,
     )
     _redirect(monkeypatch, {canonical: tmp_path / "publisher-working"})
-    shutil.rmtree(state_root)
+    _forget(state_root)
     if cached == "an older revision":
         clone = haex_add_helpers["clone_dir"](state_root, canonical)
         clone.mkdir(parents=True)
@@ -103,7 +107,7 @@ def test_add_sees_an_adopted_workflow_whose_clone_is_absent(
         consumer, state_root, monkeypatch,
         source_url=first, molecule_ids=_TOOL_ID, revision=first_head,
     )
-    shutil.rmtree(haex_add_helpers["clone_dir"](state_root, first))
+    _forget(haex_add_helpers["clone_dir"](state_root, first))
     _redirect(monkeypatch, {first: tmp_path / "first-working"})
 
     with pytest.raises(WorkflowMoleculeAlreadyAdoptedError):
