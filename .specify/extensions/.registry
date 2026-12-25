@@ -14,6 +14,13 @@
           "speckit.git.remote",
           "speckit.git.initialize",
           "speckit.git.commit"
+        ],
+        "codex": [
+          "speckit.git.feature",
+          "speckit.git.validate",
+          "speckit.git.remote",
+          "speckit.git.initialize",
+          "speckit.git.commit"
         ]
       },
       "registered_skills": [
@@ -24,6 +31,23 @@
         "speckit-git-commit"
       ],
       "installed_at": "2026-08-26T19:16:48.798884+00:00"
+    },
+    "reuse": {
+      "version": "0.1.0",
+      "source": "local",
+      "manifest_hash": "sha256:ff57bca2874825ed7267d700956087491649729a28a16c3af9da22eb2cba2a45",
+      "enabled": true,
+      "priority": 10,
+      "registered_commands": {
+        "claude": [
+          "speckit.reuse.plan"
+        ],
+        "codex": [
+          "speckit.reuse.plan"
+        ]
+      },
+      "registered_skills": [],
+      "installed_at": "2026-12-25T00:44:04.393763+00:00"
     }
   }
 }
