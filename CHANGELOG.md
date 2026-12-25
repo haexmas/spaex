@@ -1,5 +1,24 @@
 # Changelog
 
+## [7.0.6](https://github.com/haexmas/spaex/compare/v7.0.5...v7.0.6) (2026-12-25)
+
+
+### Bug Fixes
+
+* **cli:** refuse invalid input instead of printing a traceback ([c8828db](https://github.com/haexmas/spaex/commit/c8828db029e3179eeade850c14a9d8e0802d9aac))
+* **composer:** exchange utf-8 with the composer runtime ([a8317ce](https://github.com/haexmas/spaex/commit/a8317ced661ce06964b292d595c06caf556176da))
+* **constitution:** fail the check when a published constitution is missing ([00ff038](https://github.com/haexmas/spaex/commit/00ff0381584c672d15550e419f89bd5a39aa0daa))
+* **git:** ignore the repository a git hook exports ([b5acde6](https://github.com/haexmas/spaex/commit/b5acde67bb8af4bbbc2e5e3872a289c93cc8346c))
+* **git:** keep the cached trees of nested molecule paths apart ([4eb24af](https://github.com/haexmas/spaex/commit/4eb24affe50120d6a0183671d48d3f9527ad2539))
+* **git:** retry a refused ssh login as the git user ([40ddf47](https://github.com/haexmas/spaex/commit/40ddf47058a21b60f35ec83b915e45e5b30d3556))
+* **install:** fetch pinned revisions the machine does not have yet ([2442d96](https://github.com/haexmas/spaex/commit/2442d96f68d98303ff402f73fb6d9d5b836b8d2c))
+* **install:** record every resolved molecule in install.lock ([b5864ba](https://github.com/haexmas/spaex/commit/b5864ba82210dbd468f2a783c44229c0946ec7cd))
+* **install:** repair missing generated files and make rollback safe ([e0c968f](https://github.com/haexmas/spaex/commit/e0c968fa4bf1f0b6d1f1682cc35db097374c0f3c))
+* **install:** start no program with the repository a git hook exports ([3db655d](https://github.com/haexmas/spaex/commit/3db655ddaf28f082cdca9a246c5e1b573189acaf))
+* **io:** keep file permissions on atomic replace ([d1f91ff](https://github.com/haexmas/spaex/commit/d1f91ffffafba33985e2185aab7b5fde6ba84681))
+* **status:** accept only a constitution a molecule published ([90ca8b9](https://github.com/haexmas/spaex/commit/90ca8b981c38ed41bd88d57d8af47ba913bcfb5e))
+* **status:** do not call a verbatim constitution stale ([b81c4c2](https://github.com/haexmas/spaex/commit/b81c4c28da4291905fd2b95a6c0f797cfcd30c92))
+
 ## [7.0.5](https://github.com/haexmas/spaex/compare/v7.0.4...v7.0.5) (2026-12-14)
 
 
