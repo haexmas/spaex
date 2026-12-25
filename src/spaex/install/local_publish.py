@@ -35,7 +35,6 @@ from spaex.paths import (
     SPAEX_DIRNAME,
     local_dir,
 )
-from spaex.util.errors import HaexError
 
 LOCAL_GITIGNORE = b"*\n"
 
@@ -143,7 +142,7 @@ def publish(repo_root: Path, plan: LocalPlan, *, state_root: Path) -> None:
                 keep=_project_paths(live),
             )
             git_exclude.reconcile(repo_root, exclusion_paths(new_lock))
-        except (OSError, HaexError):
+        except BaseException:
             restore_delivered_targets(snapshot)
             raise
 

@@ -112,7 +112,7 @@ def delete_orphaned_paths(
             mode = S_IMODE(target.stat().st_mode)
             deleted.append((target, target.read_bytes(), mode))
             target.unlink()
-    except OSError:
+    except BaseException:
         for target, data, mode in reversed(deleted):
             atomic.write_replace(target, data)
             target.chmod(mode)
@@ -190,11 +190,6 @@ def _publish_constitution(
         dict(existing_lock.unknown_top_level) if existing_lock is not None else {}
     )
 
-    existing_generation_id = existing_lock.generation_id if existing_lock is not None else None
-    # For the empty state, allocate against an empty payload so the ID still
-    # advances deterministically past any prior generation.
-    generation_seed = body if body is not None else b""
-    generation_id = allocate_generation_id(generation_seed, existing_generation_id)
     molecules_tuple: tuple[MoleculeEntry, ...] = tuple(
         sorted(
             molecules,
@@ -207,6 +202,28 @@ def _publish_constitution(
     content_hashes = {
         file.path: content_hash(file.content) for file in delivered_files
     }
+    constitution_path = repo_root / transaction.SPAEX_DIR / transaction.CONSTITUTION_NAME
+    if (
+        existing_lock is not None
+        and existing_lock.molecules == molecules_tuple
+        and dict(existing_lock.content_hashes) == content_hashes
+        and (
+            body is None
+            or (
+                constitution_path.is_file() and constitution_path.read_bytes() == body
+            )
+        )
+    ):
+        # Only generated files are repaired: the same generation, so the
+        # versioned lock stays byte-identical and a fresh clone stays clean.
+        generation_id = existing_lock.generation_id
+    else:
+        # For the empty state, allocate against an empty payload so the ID
+        # still advances deterministically past any prior generation.
+        generation_id = allocate_generation_id(
+            body if body is not None else b"",
+            existing_lock.generation_id if existing_lock is not None else None,
+        )
     lock = InstallLock(
         spaex_version="4",
         generation_id=generation_id,
@@ -246,7 +263,7 @@ def _publish_constitution(
         try:
             write_delivered_files(delivered_files, repo_root=repo_root)
             delete_orphaned_paths(repo_root, existing_lock, lock)
-        except (OSError, HaexError):
+        except BaseException:
             restore_delivered_targets(snapshot)
             raise
 

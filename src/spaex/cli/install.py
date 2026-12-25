@@ -24,7 +24,11 @@ from spaex.constitution.resolve import (
     resolve_install_inputs,
 )
 from spaex.install import inflight, local_publish, local_scope
-from spaex.install.generic_atoms import DeliveredFile, collect_exclusive_atoms
+from spaex.install.generic_atoms import (
+    DeliveredFile,
+    collect_exclusive_atoms,
+    delivered_files_on_disk,
+)
 from spaex.install.hook_runner import run_hooks
 from spaex.install.lock import OwnerToken
 from spaex.install.lock_records import (
@@ -280,6 +284,16 @@ def _install(args: argparse.Namespace, *, repo_root: Path, state_root: Path) -> 
             *other_records,
         ]
         project_no_op = is_no_op(repo_root, assembled_body, expected_records)
+    # The lock can be current while a generated file is missing or edited.
+    project_no_op = (
+        project_no_op
+        and delivered_files_on_disk(delivered_files, repo_root=repo_root)
+        and all(
+            (live_root / staged.relative_path).is_file()
+            and (live_root / staged.relative_path).read_bytes() == staged.data
+            for staged in extra_spaex_files
+        )
+    )
 
     def compose_behavior() -> None:
         _run_behavior_pipeline(
