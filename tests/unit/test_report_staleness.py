@@ -142,11 +142,19 @@ def test_missing_constitution_with_fragments_present_is_stale(tmp_path: Path) ->
 def test_composed_file_without_fragments_is_stale(tmp_path: Path) -> None:
     """A composed constitution with no fragment behind it should not exist."""
     (tmp_path / ".spaex").mkdir()
-    (tmp_path / ".spaex" / "constitution.md").write_text("leftover\n", encoding="utf-8")
+    (tmp_path / ".spaex" / "constitution.md").write_text(expected_text([], []), encoding="utf-8")
 
     assert check_constitution_staleness(tmp_path) is True
 
 
 def test_no_fragments_and_no_file_is_not_stale(tmp_path: Path) -> None:
     """Nothing to compose yet: not stale (the 'no behavior molecules' case)."""
+    assert check_constitution_staleness(tmp_path) is False
+
+
+def test_a_published_constitution_that_was_not_composed_is_not_stale(tmp_path: Path) -> None:
+    """`atoms.constitution` publishes the file verbatim, without any fragment."""
+    (tmp_path / ".spaex").mkdir()
+    (tmp_path / ".spaex/constitution.md").write_text("# Example\n\nBe kind.\n", encoding="utf-8")
+
     assert check_constitution_staleness(tmp_path) is False

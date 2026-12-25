@@ -416,3 +416,18 @@ def test_build_no_longer_takes_force(
     with pytest.raises(SystemExit) as refused:
         _run_constitution_build(consumer, state_root, monkeypatch, "--force")
     assert refused.value.code == 2
+
+
+def test_check_accepts_a_constitution_published_without_fragments(
+    single_source_constitution_fixture: dict, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    """`atoms.constitution` publishes the file verbatim; there is nothing to remove."""
+    fixture = single_source_constitution_fixture
+    monkeypatch.setenv("SPAEX_STATE", str(fixture["state_root"]))
+    consumer = str(fixture["consumer"])
+    assert main(["--repo-root", consumer, "install"]) == 0
+
+    assert main(["--repo-root", consumer, "constitution", "build", "--check"]) == 0
+    capsys.readouterr()
+    assert main(["--repo-root", consumer, "status", "--format", "json"]) == 0
+    assert json.loads(capsys.readouterr().out)["drift"] == []
