@@ -20,7 +20,6 @@ caller. `run_install_hook` owns the per-hook invocation contract:
 
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 import sys
@@ -32,6 +31,7 @@ from pathlib import Path
 
 from spaex.constitution.resolve import ResolvedMolecule
 from spaex.git import molecule_store
+from spaex.install.git_env import git_environment
 from spaex.model.install_lock import HookStatus
 from spaex.util import exit_codes
 from spaex.util.errors import (
@@ -106,7 +106,7 @@ def run_install_hook(
             argv,
             cwd=consumer_repo_root,
             check=False,
-            env={**os.environ, "SPAEX_SCOPE": scope},
+            env={**git_environment(), "SPAEX_SCOPE": scope},
         )
     except KeyboardInterrupt:
         return HookOutcome(kind=HookOutcomeKind.INTERRUPTED, reason="interrupted")

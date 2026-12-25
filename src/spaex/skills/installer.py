@@ -20,7 +20,6 @@ does not synthesize adapter-specific argv from `scope`/`agents` (FR-006).
 
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 from collections.abc import Sequence
@@ -28,6 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from spaex.constitution.resolve import ResolvedMolecule
+from spaex.install.git_env import git_environment
 from spaex.model.consumer_manifest import SkillInstallationPolicy
 from spaex.util.errors import SkillAdapterFailedError, SkillAdapterUnavailableError
 
@@ -86,7 +86,7 @@ def invoke_adapter(
     for record in pending:
         assert record.cache_dir is not None, "resolved molecule is missing its cache_dir"
         manifest_path = record.cache_dir / "manifest.json"
-        env = {**os.environ, MOLECULE_MANIFEST_ENV: str(manifest_path)}
+        env = {**git_environment(), MOLECULE_MANIFEST_ENV: str(manifest_path)}
         try:
             completed = subprocess.run(
                 [adapter_path], cwd=repo_root, env=env, check=False

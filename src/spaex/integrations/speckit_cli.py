@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from spaex.install.git_env import git_environment
 from spaex.integrations.runner import (
     CliExecutable,
     build_init_argv,
@@ -76,6 +77,7 @@ def run_cli(
                 text=True,
                 encoding="utf-8",
                 check=False,
+                env=git_environment(),
             )
         else:
             completed = subprocess.run(
@@ -84,6 +86,7 @@ def run_cli(
                 text=True,
                 encoding="utf-8",
                 check=False,
+                env=git_environment(),
             )
     except FileNotFoundError as exc:
         raise SpeckitCliMissingError(
