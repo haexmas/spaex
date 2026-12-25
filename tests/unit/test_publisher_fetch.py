@@ -9,6 +9,7 @@ import pytest
 
 from spaex.git import publisher_fetch
 from spaex.git.cache import clone_dir
+from spaex.git.publisher_fetch import ensure_object, resolve_sha
 from spaex.util.errors import RevisionNotFoundError, SourceUrlInvalidError
 
 
@@ -211,3 +212,51 @@ def test_git_timeout_is_a_typed_source_refusal(monkeypatch: pytest.MonkeyPatch) 
 
     with pytest.raises(SourceUrlInvalidError):
         publisher_fetch._run_git("fetch", "origin", "0" * 40)
+
+
+@pytest.fixture
+def ssh_log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Replace ssh by a script that logs its arguments and refuses the login."""
+    log = tmp_path / "ssh.log"
+    ssh = tmp_path / "ssh.sh"
+    ssh.write_text(
+        f'#!/bin/sh\necho "$@" >> "{log.as_posix()}"\n'
+        'echo "${SSH_ERROR:-Permission denied (publickey).}" >&2\nexit 255\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    monkeypatch.setenv("GIT_SSH_COMMAND", f'sh "{ssh.as_posix()}"')
+    monkeypatch.setenv("GIT_SSH_VARIANT", "ssh")
+    return log
+
+
+def _users(log: Path) -> list[str]:
+    """`git` or `` per connection attempt to example.com, in order."""
+    return [
+        "git" if "git@example.com" in call else ""
+        for call in log.read_text(encoding="utf-8").splitlines()
+    ]
+
+
+_SSH_SOURCE = "ssh://example.com/org/repo@next"
+
+
+def test_refused_ssh_login_is_retried_as_the_git_user(tmp_path: Path, ssh_log: Path) -> None:
+    """The canonical `ssh://host/path` carries no user; most hosts expect `git`."""
+    with pytest.raises(SourceUrlInvalidError):
+        resolve_sha(_SSH_SOURCE, None)
+    with pytest.raises(SourceUrlInvalidError):
+        ensure_object(_SSH_SOURCE, "0" * 40, tmp_path / "state")
+
+    assert _users(ssh_log) == ["", "git", "", "git"]
+
+
+def test_other_ssh_failures_are_not_retried(
+    ssh_log: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SSH_ERROR", "Could not resolve hostname example.com")
+
+    with pytest.raises(SourceUrlInvalidError, match="Could not resolve"):
+        resolve_sha(_SSH_SOURCE, None)
+
+    assert _users(ssh_log) == [""]
