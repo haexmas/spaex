@@ -36,6 +36,7 @@ import tempfile
 from pathlib import Path
 
 from spaex.git.cache import clone_dir
+from spaex.install.git_env import git_environment
 from spaex.install.manifest_lock import DEFAULT_LOCK_TIMEOUT_SECONDS, ManifestLockContext
 from spaex.model.repo_relative_path import RepoRelativePath
 from spaex.util.errors import MoleculeTreeExtractionError, MoleculeTreePathNotFoundError
@@ -233,7 +234,7 @@ def get_or_extract(
                 capture_output=True,
                 timeout=_GIT_ARCHIVE_TIMEOUT_SECONDS,
                 check=False,
-                env={**os.environ, "LC_ALL": "C"},
+                env={**git_environment(), "LC_ALL": "C"},
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise MoleculeTreeExtractionError(

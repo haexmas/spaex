@@ -24,6 +24,7 @@ import tempfile
 from pathlib import Path
 
 from spaex.git.cache import clone_dir
+from spaex.install.git_env import git_environment
 from spaex.install.manifest_lock import (
     DEFAULT_LOCK_TIMEOUT_SECONDS,
     ManifestLockContext,
@@ -48,6 +49,7 @@ def _run_git(
             text=True,
             check=False,
             timeout=timeout,
+            env=git_environment(),
         )
     except subprocess.TimeoutExpired as exc:
         timeout_text = "without a timeout" if timeout is None else f"after {timeout:g}s"
