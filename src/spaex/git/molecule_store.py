@@ -4,7 +4,7 @@ Spec 017. `get_or_extract()` is the sole entry point: given a bare clone
 (`repo_dir`), its canonical source URL, a canonical full-length revision, and
 a molecule-directory path, it returns a real, on-disk directory containing
 that subtree's content, cached indefinitely under
-`state_root/molecule-store/<source-digest>/<revision>/<molecule_path>/`.
+`state_root/molecule-store/<source-digest>/<revision>/<path-digest>/<molecule_path>/`.
 
 Extraction runs `git archive <revision> -- <molecule_path>` against the bare
 clone and parses the resulting tar stream with the stdlib `tarfile` module —
@@ -24,6 +24,7 @@ check, since its lexical-only path was never added to the safe set.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import os
 import re
@@ -145,6 +146,19 @@ def _validate_and_extract(tar: tarfile.TarFile, destination: Path) -> None:
         _extract_member(tar, member, destination)
 
 
+def tree_dir(state_root: Path, source_url: str, revision: str, molecule_path: str) -> Path:
+    """Return where `get_or_extract` keeps the tree of `molecule_path`.
+
+    The digest keeps the trees of nested molecule paths (`x` and `x/y`) apart:
+    inside one shared tree, the parent directories of `x/y` would pass for an
+    extracted `x`.
+    """
+    path_digest = hashlib.sha256(molecule_path.encode("utf-8")).hexdigest()[:16]
+    source_digest = clone_dir(state_root, source_url).name
+    revision_root = state_root / "molecule-store" / source_digest / revision
+    return revision_root / path_digest / molecule_path
+
+
 def get_or_extract(
     repo_dir: Path,
     source_url: str,
@@ -191,9 +205,9 @@ def get_or_extract(
     if not _SHA40_RE.match(revision):
         raise ValueError(f"revision must be a canonical 40-hex SHA, got {revision!r}")
 
+    final_dir = tree_dir(state_root, source_url, revision, molecule_path)
     source_digest = clone_dir(state_root, source_url).name
     revision_root = state_root / "molecule-store" / source_digest / revision
-    final_dir = revision_root / molecule_path
 
     lock = ManifestLockContext(
         final_dir.with_name(final_dir.name + ".lock"),

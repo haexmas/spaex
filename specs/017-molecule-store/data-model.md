@@ -21,7 +21,7 @@ bare-clone paths on different devices.
 | `revision` | `str` | Full 40-character lowercase hex SHA. Callers MUST supply the canonical form (resolved via `git_revparse.full_sha()` beforehand) — `get_or_extract` treats a non-canonical-looking input as a caller contract violation, not a value it will normalize itself (see contracts/get-or-extract.md). |
 | `molecule_path` | `str` | A safe, relative POSIX path (no `..` segments, no leading `/`, no control characters) — the same `RepoRelativePath` shape already validated elsewhere in the v4 manifest schema. | The publisher-declared subtree to materialize. |
 
-**Cache key derivation**: `SPAEX_STATE/molecule-store/<source-digest>/<revision>/<molecule_path>/`, where `<source-digest>` is `clone_dir(state_root, source_url).name` — the same SHA-256-hex-16 scheme already used for the `repos/` tier. `get_or_extract` receives both `repo_dir` and `source_url`; it MUST derive the molecule-store digest from `source_url`, never from `repo_dir`.
+**Cache key derivation**: `SPAEX_STATE/molecule-store/<source-digest>/<revision>/<path-digest>/<molecule_path>/` (amended 2026-12-25), where `<path-digest>` is the SHA-256-hex-16 of `molecule_path` and keeps nested molecule paths (`x` and `x/y`) in separate trees, and `<source-digest>` is `clone_dir(state_root, source_url).name` — the same SHA-256-hex-16 scheme already used for the `repos/` tier. `get_or_extract` receives both `repo_dir` and `source_url`; it MUST derive the molecule-store digest from `source_url`, never from `repo_dir`.
 
 ### MaterializedDirectory (the return value)
 

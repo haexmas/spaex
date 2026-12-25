@@ -11,6 +11,7 @@ import pytest
 
 from spaex.constitution.resolve import resolve_constitution_contributions
 from spaex.git.cache import clone_dir
+from spaex.git.molecule_store import tree_dir
 from spaex.model.consumer_manifest import CompoundEntry, ConfigEntry, ConsumerManifest
 from spaex.util.errors import (
     AtomIdCollisionError,
@@ -462,8 +463,7 @@ def test_constitution_path_symlink_escape_is_refused(tmp_path: Path) -> None:
     state_root = tmp_path / "state"
     _clone(state_root, canonical, publisher)
 
-    source_digest = clone_dir(state_root, canonical).name
-    cache_dir = state_root / "molecule-store" / source_digest / sha / "c"
+    cache_dir = tree_dir(state_root, canonical, sha, "c")
     cache_dir.mkdir(parents=True)
     (cache_dir / "manifest.json").write_text(
         json.dumps(
@@ -552,7 +552,7 @@ def test_non_file_molecule_manifest_is_typed(tmp_path: Path) -> None:
     )
     state_root = tmp_path / "state"
     _clone(state_root, canonical, publisher)
-    cache_dir = state_root / "molecule-store" / clone_dir(state_root, canonical).name / sha / "c"
+    cache_dir = tree_dir(state_root, canonical, sha, "c")
     (cache_dir / "manifest.json").mkdir(parents=True)
 
     manifest = _manifest(
@@ -588,7 +588,7 @@ def test_non_file_constitution_path_is_typed(tmp_path: Path) -> None:
     )
     state_root = tmp_path / "state"
     _clone(state_root, canonical, publisher)
-    cache_dir = state_root / "molecule-store" / clone_dir(state_root, canonical).name / sha / "c"
+    cache_dir = tree_dir(state_root, canonical, sha, "c")
     cache_dir.mkdir(parents=True)
     (cache_dir / "manifest.json").write_text(
         json.dumps(

@@ -22,7 +22,7 @@ import pytest
 
 from spaex.git import revparse
 from spaex.git.cache import clone_dir
-from spaex.git.molecule_store import _validate_and_extract, get_or_extract
+from spaex.git.molecule_store import _validate_and_extract, get_or_extract, tree_dir
 from spaex.util.errors import MoleculeTreeExtractionError
 
 # T012/T013 need a real git repo; T001-T011's crafted-tar tests above do not,
@@ -325,8 +325,7 @@ def test_materialization_failure_leaves_no_final_directory(tmp_path: Path) -> No
     ):
         get_or_extract(repo_dir, _SOURCE_URL, canonical_sha, "mol", state_root)
 
-    digest = clone_dir(state_root, _SOURCE_URL).name
-    would_be_final_dir = state_root / "molecule-store" / digest / canonical_sha / "mol"
+    would_be_final_dir = tree_dir(state_root, _SOURCE_URL, canonical_sha, "mol")
     assert not would_be_final_dir.exists()
 
 
