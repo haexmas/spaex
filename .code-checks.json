@@ -1,0 +1,9 @@
+{
+  "baseline": {
+    "max-lines": {
+      "tests/integration/test_speckit_drift_repair.py": 510,
+      "tests/unit/test_resolve.py": 685
+    },
+    "inline-tests": []
+  }
+}

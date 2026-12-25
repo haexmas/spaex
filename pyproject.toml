@@ -41,6 +41,8 @@ spaex = ["schema/data/*.json"]
 [tool.ruff]
 line-length = 100
 target-version = "py310"
+# Delivered by the code-checks molecule; `spaex install` rewrites it verbatim.
+extend-exclude = [".code-checks"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM"]
