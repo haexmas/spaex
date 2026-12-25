@@ -1,6 +1,6 @@
 """Atomic single-file publication with cleanup on error (R6).
 
-POSIX: write-to-same-directory tempfile via `mkstemp`, `fsync`, `os.replace`,
+POSIX: write-to-same-directory tempfile, `fsync`, `os.replace`,
 parent-directory `fsync`. Windows: use `MoveFileExW` with the
 `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH` flags plus
 `FlushFileBuffers` on the source handle before the move.
@@ -12,10 +12,12 @@ removed before we re-raise.
 from __future__ import annotations
 
 import os
+import secrets
 import sys
 import tempfile
 from contextlib import suppress
 from pathlib import Path
+from stat import S_IMODE
 
 _IS_WINDOWS = sys.platform == "win32"
 
@@ -33,14 +35,19 @@ def _fsync_parent_dir(path: Path) -> None:
 def _write_replace_posix(target: Path, data: bytes) -> None:
     parent = target.parent
     parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_path = tempfile.mkstemp(
-        prefix=target.name + ".",
-        suffix=".tmp",
-        dir=str(parent),
+    # Not `mkstemp`: it always creates 0600, which the rename would publish.
+    # A replaced file keeps its permissions, a new one follows the umask.
+    existing_mode = S_IMODE(target.stat().st_mode) if target.exists() else None
+    tmp = target.with_name(f"{target.name}.{secrets.token_hex(8)}.tmp")
+    fd = os.open(
+        tmp,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+        0o666 if existing_mode is None else 0o600,
     )
-    tmp = Path(tmp_path)
     try:
         with os.fdopen(fd, "wb") as fh:
+            if existing_mode is not None:
+                os.chmod(tmp, existing_mode)
             fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
