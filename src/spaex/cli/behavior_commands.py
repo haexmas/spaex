@@ -147,6 +147,12 @@ def _check_build(
     path = composed_constitution_path(repo_root)
     if assessment is None:
         if not path.exists():
+            if published is not None:
+                sys.stdout.write(
+                    "spaex constitution build --check: .spaex/constitution.md is missing; "
+                    "run `spaex install` to fix it\n"
+                )
+                return 1
             sys.stdout.write(
                 "spaex constitution build --check: no active fragments, "
                 ".spaex/constitution.md is absent as expected\n"

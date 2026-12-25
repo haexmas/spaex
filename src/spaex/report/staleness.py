@@ -43,8 +43,9 @@ def constitution_state(repo_root: Path) -> ConstitutionState:
     molecule cache. Stale means: the file is missing, is format version 1, or
     differs from a fresh render. Fragments that are not analyzed and findings
     that are open do not make the file stale; they are reported next to it.
-    Without fragments a file is stale unless it is one that
+    Without fragments a file is stale unless it looks like one that
     `atoms.constitution` published: not composed, and owned in `install.lock`.
+    Whether its text is the published one only `--check` can tell.
     """
     constitution_d = repo_root / SPAEX_DIRNAME / CONSTITUTION_D_DIRNAME
     fragments: list[BehaviorFragment] = []
