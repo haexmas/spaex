@@ -209,6 +209,12 @@ class ParsedDocument:
     blocks: tuple[ParsedBlock, ...]
 
 
+def is_composed(text: str) -> bool:
+    """Whether spaex composed this file, rather than publishing `atoms.constitution`."""
+    first_line = text.split("\n", 1)[0].rstrip("\r")
+    return _HEADER_RE.match(first_line) is not None
+
+
 def parse(text: str) -> ParsedDocument:
     """Parse a version 2 composed constitution; raise `RenderError` if malformed."""
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
@@ -332,6 +338,7 @@ __all__ = [
     "ParsedExclusion",
     "RenderError",
     "excluded_ranges",
+    "is_composed",
     "parse",
     "render",
     "verify",

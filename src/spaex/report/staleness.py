@@ -8,7 +8,7 @@ from pathlib import Path
 from spaex.behavior.decisions import DecisionsStoreError
 from spaex.behavior.fragment import BehaviorFragment, FragmentValidationError
 from spaex.behavior.orchestrate import CONSTITUTION_D_DIRNAME
-from spaex.behavior.render import RenderError
+from spaex.behavior.render import RenderError, is_composed
 from spaex.behavior.state import assess, diagnose
 from spaex.paths import SPAEX_DIRNAME, composed_constitution_path
 
@@ -38,7 +38,8 @@ def constitution_state(repo_root: Path) -> ConstitutionState:
     molecule cache. Stale means: the file is missing, is format version 1, or
     differs from a fresh render. Fragments that are not analyzed and findings
     that are open do not make the file stale; they are reported next to it.
-    Nothing is stale when there are no fragments and no composed constitution.
+    Without fragments only a composed file is stale; one that
+    `atoms.constitution` published is not.
     """
     constitution_d = repo_root / SPAEX_DIRNAME / CONSTITUTION_D_DIRNAME
     fragments: list[BehaviorFragment] = []
@@ -58,7 +59,9 @@ def constitution_state(repo_root: Path) -> ConstitutionState:
 
     path = composed_constitution_path(repo_root)
     if not fragments:
-        return ConstitutionState(stale=path.exists())
+        return ConstitutionState(
+            stale=path.exists() and is_composed(path.read_text(encoding="utf-8"))
+        )
 
     try:
         assessment = assess(

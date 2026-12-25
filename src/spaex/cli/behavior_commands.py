@@ -148,9 +148,15 @@ def _check_build(
                 ".spaex/constitution.md is absent as expected\n"
             )
             return exit_codes.SUCCESS
+        if not behavior_render.is_composed(path.read_text(encoding="utf-8")):
+            sys.stdout.write(
+                "spaex constitution build --check: no active fragments, "
+                ".spaex/constitution.md comes from `atoms.constitution`\n"
+            )
+            return exit_codes.SUCCESS
         sys.stdout.write(
             "spaex constitution build --check: .spaex/constitution.md exists but "
-            "no fragment is active; run `spaex constitution build` to remove it\n"
+            "no fragment is active; run `spaex install` to remove it\n"
         )
         return 1
     existing = path.read_text(encoding="utf-8") if path.exists() else None
