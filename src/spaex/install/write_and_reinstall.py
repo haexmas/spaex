@@ -93,7 +93,7 @@ def write_and_reinstall(
         if not isinstance(exc, HaexError):
             raise
         raise InstallTransactionFailedError(
-            message=f"`haex install` failed after manifest edit: {exc.message}",
+            message=f"`spaex install` failed after manifest edit: {exc.message}",
             context={
                 "install_key": exc.diagnostic_key,
                 "install_exit_code": str(exc.exit_code),
