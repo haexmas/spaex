@@ -10,7 +10,12 @@ from spaex.behavior.fragment import BehaviorFragment, FragmentValidationError
 from spaex.behavior.orchestrate import CONSTITUTION_D_DIRNAME
 from spaex.behavior.render import RenderError, is_composed
 from spaex.behavior.state import assess, diagnose
-from spaex.paths import SPAEX_DIRNAME, composed_constitution_path
+from spaex.install.lock_records import read_live_lock
+from spaex.paths import (
+    COMPOSED_CONSTITUTION_RELATIVE_PATH,
+    SPAEX_DIRNAME,
+    composed_constitution_path,
+)
 
 
 @dataclass(frozen=True)
@@ -38,8 +43,8 @@ def constitution_state(repo_root: Path) -> ConstitutionState:
     molecule cache. Stale means: the file is missing, is format version 1, or
     differs from a fresh render. Fragments that are not analyzed and findings
     that are open do not make the file stale; they are reported next to it.
-    Without fragments only a composed file is stale; one that
-    `atoms.constitution` published is not.
+    Without fragments a file is stale unless it is one that
+    `atoms.constitution` published: not composed, and owned in `install.lock`.
     """
     constitution_d = repo_root / SPAEX_DIRNAME / CONSTITUTION_D_DIRNAME
     fragments: list[BehaviorFragment] = []
@@ -60,7 +65,11 @@ def constitution_state(repo_root: Path) -> ConstitutionState:
     path = composed_constitution_path(repo_root)
     if not fragments:
         return ConstitutionState(
-            stale=path.exists() and is_composed(path.read_text(encoding="utf-8"))
+            stale=path.exists()
+            and (
+                is_composed(path.read_text(encoding="utf-8"))
+                or not _owned_by_a_molecule(repo_root)
+            )
         )
 
     try:
@@ -78,3 +87,10 @@ def constitution_state(repo_root: Path) -> ConstitutionState:
         )
     except (DecisionsStoreError, RenderError):
         return ConstitutionState(stale=True)
+
+
+def _owned_by_a_molecule(repo_root: Path) -> bool:
+    lock = read_live_lock(repo_root)
+    return lock is not None and any(
+        COMPOSED_CONSTITUTION_RELATIVE_PATH in molecule.paths for molecule in lock.molecules
+    )
