@@ -37,6 +37,7 @@ from spaex.behavior.composer.failure import (
     ComposerFailureCategory,
     raise_for,
 )
+from spaex.install.git_env import git_environment
 from spaex.util.errors import HaexError
 
 COMPOSER_LOG_ENV = "SPAEX_COMPOSER_LOG"
@@ -273,6 +274,7 @@ def _call_cli(
             encoding="utf-8",
             timeout=timeout,
             check=False,
+            env=git_environment(),
         )
     except subprocess.TimeoutExpired as exc:
         partial_output = exc.output

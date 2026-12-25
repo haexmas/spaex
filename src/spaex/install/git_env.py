@@ -1,4 +1,4 @@
-"""Environment helpers for Git subprocesses that select an explicit repository."""
+"""The environment for every program spaex starts, Git and others."""
 
 from __future__ import annotations
 
