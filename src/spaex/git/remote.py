@@ -5,6 +5,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+from spaex.install.git_env import git_environment
 from spaex.util.errors import MissingRemoteOriginError
 
 
@@ -14,6 +15,7 @@ def origin_url(repo_dir: Path) -> str:
         capture_output=True,
         check=False,
         text=True,
+        env=git_environment(),
     )
     if proc.returncode != 0:
         raise MissingRemoteOriginError(

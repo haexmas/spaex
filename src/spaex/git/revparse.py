@@ -6,6 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
+from spaex.install.git_env import git_environment
 from spaex.util.errors import PinnedRevisionNotFoundError
 
 _SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -17,6 +18,7 @@ def full_sha(repo_dir: Path, maybe_short: str) -> str:
         capture_output=True,
         check=False,
         text=True,
+        env=git_environment(),
     )
     if proc.returncode != 0:
         raise PinnedRevisionNotFoundError(

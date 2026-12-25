@@ -56,6 +56,37 @@ def test_install_fetches_the_pinned_revision(
     assert (consumer / ".spaex/install.lock").read_bytes() == lock
 
 
+@pytest.mark.parametrize("cached", ["nothing", "an older revision"])
+def test_a_git_hook_environment_does_not_redirect_the_fetch(
+    tmp_path: Path, haex_add_helpers, monkeypatch, cached: str
+) -> None:
+    """Git exports GIT_DIR to hooks; the fetch must not write into the consumer."""
+    canonical, head, state_root = haex_add_helpers["make_publisher"](
+        tmp_path, {_TOOL_ID: _tool()}
+    )
+    consumer = haex_add_helpers["make_consumer"](tmp_path)
+    haex_add_helpers["git"](consumer, "init", "-q")
+    haex_add_helpers["run_add"](
+        consumer, state_root, monkeypatch,
+        source_url=canonical, molecule_ids=_TOOL_ID, revision=head,
+    )
+    _redirect(monkeypatch, {canonical: tmp_path / "publisher-working"})
+    shutil.rmtree(state_root)
+    if cached == "an older revision":
+        clone = haex_add_helpers["clone_dir"](state_root, canonical)
+        clone.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", "--bare", str(clone)], check=True)
+    git_dir = consumer / ".git"
+    before = {p.relative_to(git_dir): p.read_bytes() for p in git_dir.rglob("*") if p.is_file()}
+    monkeypatch.setenv("GIT_DIR", str(git_dir))
+    monkeypatch.setenv("GIT_OBJECT_DIRECTORY", str(git_dir / "objects"))
+
+    assert install_cli.run(Namespace(repo_root=str(consumer))) == 0
+
+    after = {p.relative_to(git_dir): p.read_bytes() for p in git_dir.rglob("*") if p.is_file()}
+    assert after == before
+
+
 def test_add_sees_an_adopted_workflow_whose_clone_is_absent(
     tmp_path: Path, haex_add_helpers, monkeypatch
 ) -> None:

@@ -10,6 +10,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+from spaex.install.git_env import git_environment
 from spaex.util.errors import HaexError
 
 
@@ -24,6 +25,7 @@ def show_bytes(
         ["git", "-C", str(repo_dir), "show", f"{sha}:{path}"],
         capture_output=True,
         check=False,
+        env=git_environment(),
     )
     if proc.returncode != 0:
         raise not_found_error(
