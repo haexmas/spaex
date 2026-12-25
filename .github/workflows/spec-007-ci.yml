@@ -11,7 +11,30 @@ permissions:
   contents: read
 
 jobs:
+  # `code-checks` and `test (<os>)` are required status checks on main. Renaming
+  # one blocks every pull request until the branch protection is updated too.
+  code-checks:
+    name: code-checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14.7"
+      - name: Check source files
+        run: python .code-checks/check.py
+      - name: Check commit messages
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python .code-checks/check.py --commits "$BASE_SHA..$HEAD_SHA"
+
   test:
+    name: test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
