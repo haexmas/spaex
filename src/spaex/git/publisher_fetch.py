@@ -57,8 +57,27 @@ def _run_git(
         ) from exc
 
 
+def _run_git_at(
+    source_url: str, *before: str, after: tuple[str, ...], cwd: Path | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run git against ``source_url``, as the `git` user if ssh refuses the login.
+
+    `canonicalize` strips that user, so ssh first logs in as whoever its
+    configuration names, else as the local account. Trying that first keeps
+    every host working whose ssh user is not `git`.
+    """
+    proc = _run_git(*before, source_url, *after, cwd=cwd)
+    refused = "permission denied" in proc.stderr.lower() or (
+        "too many authentication failures" in proc.stderr.lower()
+    )
+    if proc.returncode == 0 or not refused or not source_url.startswith("ssh://"):
+        return proc
+    as_git = source_url.replace("ssh://", "ssh://git@", 1)
+    return _run_git(*before, as_git, *after, cwd=cwd)
+
+
 def _ls_remote_head(source_url: str) -> str:
-    proc = _run_git("ls-remote", source_url, "HEAD")
+    proc = _run_git_at(source_url, "ls-remote", after=("HEAD",))
     if proc.returncode != 0:
         raise SourceUrlInvalidError(
             message=(
@@ -79,8 +98,8 @@ def _ls_remote_head(source_url: str) -> str:
 def resolve_sha(source_url: str, revision: str | None) -> str:
     """Return the full 40-hex SHA to pin for this add invocation.
 
-    ``source_url`` is passed to git verbatim; canonicalization is the
-    caller's responsibility (see ``cli/add.py``).
+    Canonicalizing ``source_url`` is the caller's responsibility (see
+    ``cli/add.py``); git gets it through ``_run_git_at``.
     """
     if revision is not None:
         if not _SHA40_RE.match(revision):
@@ -95,8 +114,8 @@ def resolve_sha(source_url: str, revision: str | None) -> str:
 def ensure_object(source_url: str, sha: str, state_root: Path) -> Path:
     """Guarantee the publisher clone contains ``sha``; return its directory.
 
-    ``source_url`` is passed to git verbatim; canonicalization is the
-    caller's responsibility (see ``cli/add.py``).
+    Canonicalizing ``source_url`` is the caller's responsibility (see
+    ``cli/add.py``); git gets it through ``_run_git_at``.
     """
     canonical = source_url
     repo_dir = clone_dir(state_root, canonical)
@@ -161,13 +180,8 @@ def ensure_object(source_url: str, sha: str, state_root: Path) -> Path:
         if have.returncode == 0:
             return repo_dir
 
-        fetch = _run_git(
-            "fetch",
-            "--depth",
-            "1",
-            "origin",
-            sha,
-            cwd=repo_dir,
+        fetch = _run_git_at(
+            canonical, "fetch", "--depth", "1", after=(sha,), cwd=repo_dir
         )
         if fetch.returncode != 0:
             stderr = fetch.stderr.strip()
