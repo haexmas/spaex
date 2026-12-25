@@ -14,10 +14,9 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from spaex.git import molecule_store
+from spaex.git import molecule_store, publisher_fetch
 from spaex.git import revparse as git_revparse
 from spaex.git import show as git_show
-from spaex.git.cache import clone_dir
 from spaex.model.consumer_manifest import ConsumerManifest
 from spaex.model.install_lock import ConstitutionSource
 from spaex.model.molecule_manifest import (
@@ -35,7 +34,9 @@ from spaex.util.errors import (
     MissingPublisherManifestError,
     MoleculeTreeExtractionError,
     MoleculeTreePathNotFoundError,
-    PublisherCloneUnavailableError,
+    PinnedRevisionNotFoundError,
+    RevisionNotFoundError,
+    SourceUrlInvalidError,
     SpeckitDeclarationInvalidError,
 )
 
@@ -87,8 +88,8 @@ def resolve_constitution_contributions(
 ) -> list[ResolvedConstitutionContribution]:
     """Resolve constitution contributions from consumer manifest compounds.
 
-    For each compound entry, fetches the publisher manifest and molecule
-    manifest from the cloned publisher repo, validates consistency, and
+    For each compound entry, fetches the pinned revision when the local
+    publisher clone lacks it, reads the publisher and molecule manifests, validates consistency, and
     collects constitution contributions. Molecules that resolve but do not
     declare an `atoms.constitution` list are silently filtered out.
 
@@ -100,7 +101,7 @@ def resolve_constitution_contributions(
         List of resolved contributions with source metadata and body bytes.
 
     Raises:
-        PublisherCloneUnavailableError: If a publisher clone is not found.
+        PinnedRevisionNotFoundError: If a pinned revision is neither cached nor fetchable.
         MissingPublisherManifestError: If publisher manifest is missing or invalid.
         MissingAtomManifestError: If molecule manifest is missing, invalid, or inconsistent.
         AtomIdCollisionError: If a molecule-id resolves to multiple (source, revision) pairs.
@@ -231,12 +232,13 @@ def _iterate_resolved_molecules(
     for compound_entry in manifest.compounds:
         source = CanonicalSourceUrl.validate(compound_entry.source)
         revision = compound_entry.revision
-        repo_dir = clone_dir(state_root, source)
-        if not repo_dir.is_dir():
-            raise PublisherCloneUnavailableError(
-                message=f"no publisher clone found for {source!r}",
-                context={"source": source},
-            )
+        try:
+            repo_dir = publisher_fetch.ensure_object(source, revision, state_root)
+        except (SourceUrlInvalidError, RevisionNotFoundError) as exc:
+            raise PinnedRevisionNotFoundError(
+                message=f"could not fetch the pinned revision: {exc.message}",
+                context=exc.context,
+            ) from exc
         canonical_revision = git_revparse.full_sha(repo_dir, revision)
 
         publisher_bytes = git_show.show_bytes(

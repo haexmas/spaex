@@ -22,7 +22,6 @@ from spaex.util.errors.install import (
     PinnedRevisionNotFoundError,
     PlaintextSecretDetectedError,
     PostWriteValidationError,
-    PublisherCloneUnavailableError,
     TerminalUnsafeContributionError,
     UsageError,
 )
@@ -122,7 +121,6 @@ __all__ = [
     "PinnedRevisionNotFoundError",
     "PlaintextSecretDetectedError",
     "PostWriteValidationError",
-    "PublisherCloneUnavailableError",
     "PublisherManifestInvalidError",
     "PublisherManifestMissingError",
     "RevisionNotFoundError",
