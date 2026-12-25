@@ -202,3 +202,20 @@ def test_cli_argv_omits_model_flag_when_env_var_unset(
     assert invoke_mod._cli_argv("claude") == ["claude", "--print"]
     assert invoke_mod._cli_argv("codex") == ["codex", "exec"]
     assert invoke_mod._cli_argv("gemini") == ["gemini", "--prompt", "-"]
+
+
+def test_call_cli_exchanges_utf8_whatever_the_locale_says(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fragments are UTF-8; the Windows ANSI default cannot encode all of them."""
+    seen: dict[str, object] = {}
+
+    def fake_run(*_args: object, **kwargs: object) -> subprocess.CompletedProcess:
+        seen.update(kwargs)
+        return _fake_completed()
+
+    monkeypatch.setattr(invoke_mod.subprocess, "run", fake_run)
+
+    invoke_mod._call_cli("claude", "system prompt", "payload \u2192", timeout=30.0)
+
+    assert seen["encoding"] == "utf-8"
