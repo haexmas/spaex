@@ -42,13 +42,19 @@ def preserve_generation_for_behavior(
     if not project_local and not has_behavior_fragments(resolved) and not local_active:
         return nullcontext()
 
-    backup_root = Path(
-        tempfile.mkdtemp(prefix=".spaex-install-rollback-", dir=repo_root.parent)
-    )
+    # Inside the repository, never beside it: the restore is a rename, which
+    # fails across filesystems when the repository is its own mount point.
+    backup_root = Path(tempfile.mkdtemp(prefix=".spaex.rollback-", dir=repo_root))
     backup_live = backup_root / transaction.SPAEX_DIR
     had_live = live.exists()
-    if had_live:
-        shutil.copytree(live, backup_live, symlinks=True)
+    try:
+        # A killed install leaves the copy behind; git must not pick it up.
+        (backup_root / ".gitignore").write_text("*\n", encoding="utf-8")
+        if had_live:
+            shutil.copytree(live, backup_live, symlinks=True)
+    except BaseException:
+        shutil.rmtree(backup_root, ignore_errors=True)
+        raise
 
     class _GenerationRollback(AbstractContextManager[None]):
         _rollback_requested = False
@@ -66,38 +72,38 @@ def preserve_generation_for_behavior(
             exc_value: BaseException | None,
             traceback: TracebackType | None,
         ) -> Literal[False]:
-            try:
-                if exc_type is not None or self._rollback_requested:
-                    raw_log_path = os.environ.get(COMPOSER_LOG_ENV)
-                    composer_log = (
-                        Path(raw_log_path)
-                        if raw_log_path
-                        else repo_root / DEFAULT_COMPOSER_LOG
+            if exc_type is not None or self._rollback_requested:
+                raw_log_path = os.environ.get(COMPOSER_LOG_ENV)
+                composer_log = (
+                    Path(raw_log_path)
+                    if raw_log_path
+                    else repo_root / DEFAULT_COMPOSER_LOG
+                )
+                if raw_log_path and not composer_log.is_absolute():
+                    composer_log = Path.cwd() / composer_log
+                try:
+                    preserved_log = (
+                        composer_log.read_bytes() if composer_log.is_file() else None
                     )
-                    if raw_log_path and not composer_log.is_absolute():
-                        composer_log = Path.cwd() / composer_log
+                except OSError:
+                    preserved_log = None
+                if live.exists():
+                    shutil.rmtree(live)
+                if had_live:
+                    backup_live.rename(live)
+                if preserved_log is not None:
+                    # The failure that triggered this rollback is what wrote
+                    # the log (it postdates the backup snapshot), and the
+                    # invalid-output hint sends the operator here to inspect
+                    # it. Restoring the old generation must not erase it.
                     try:
-                        preserved_log = (
-                            composer_log.read_bytes() if composer_log.is_file() else None
-                        )
+                        composer_log.parent.mkdir(parents=True, exist_ok=True)
+                        composer_log.write_bytes(preserved_log)
                     except OSError:
-                        preserved_log = None
-                    if live.exists():
-                        shutil.rmtree(live)
-                    if had_live:
-                        backup_live.rename(live)
-                    if preserved_log is not None:
-                        # The failure that triggered this rollback is what wrote
-                        # the log (it postdates the backup snapshot), and the
-                        # invalid-output hint sends the operator here to inspect
-                        # it. Restoring the old generation must not erase it.
-                        try:
-                            composer_log.parent.mkdir(parents=True, exist_ok=True)
-                            composer_log.write_bytes(preserved_log)
-                        except OSError:
-                            pass
-            finally:
-                shutil.rmtree(backup_root, ignore_errors=True)
+                        pass
+            # Reached only after a successful restore: a failed one keeps the copy.
+            # Copies of earlier installs stay: one may be the last of its generation.
+            shutil.rmtree(backup_root, ignore_errors=True)
             return False
 
     return _GenerationRollback()

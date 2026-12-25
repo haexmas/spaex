@@ -32,6 +32,7 @@ from spaex.install.generic_atoms import (
     DeliveredFile,
     collect_exclusive_atoms,
     content_hash,
+    delivered_files_on_disk,
 )
 from spaex.install.git_env import git_environment
 from spaex.install.nix_packages import ComposedFile, collect_package_fragments, compose
@@ -358,12 +359,7 @@ def prepare(
         packages=packages,
         previous_lock=previous,
         on_disk_packages=generated.read_bytes() if generated.is_file() else None,
-        # A crash after the swap but before root files were written leaves the
-        # lock current and the files missing; rewrite them on the next install.
-        delivered_on_disk=all(
-            (repo_root / f.path).is_file() and (repo_root / f.path).read_bytes() == f.content
-            for f in delivered
-        ),
+        delivered_on_disk=delivered_files_on_disk(delivered, repo_root=repo_root),
     )
 
 

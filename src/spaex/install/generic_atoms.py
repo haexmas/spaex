@@ -191,6 +191,19 @@ def write_delivered_files(
     return hashes
 
 
+def delivered_files_on_disk(delivered: Sequence[DeliveredFile], *, repo_root: Path) -> bool:
+    """Whether every delivered file is on disk with exactly the published content.
+
+    The lock alone cannot tell: a crash after the swap, a fresh clone, or an
+    edit leaves it current while a root file is missing or different.
+    """
+    return all(
+        (repo_root / file.path).is_file()
+        and (repo_root / file.path).read_bytes() == file.content
+        for file in delivered
+    )
+
+
 @dataclass(frozen=True)
 class _DeliveredTargetSnapshot:
     """A delivered file's destination content just before `write_delivered_files`."""
@@ -243,6 +256,7 @@ __all__ = [
     "DeliveredFile",
     "collect_exclusive_atoms",
     "content_hash",
+    "delivered_files_on_disk",
     "restore_delivered_targets",
     "snapshot_delivered_targets",
     "write_delivered_files",

@@ -276,8 +276,9 @@ def test_orphan_cleanup_skips_symlinked_parent_outside_repository(tmp_path: Path
     assert protected.read_text() == "keep me\n"
 
 
+@pytest.mark.parametrize("error", [OSError, KeyboardInterrupt])
 def test_orphan_cleanup_restores_prior_deletions_on_failure(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: type[BaseException]
 ) -> None:
     """A failed orphan deletion restores files before publication rolls back."""
     live = tmp_path / ".spaex"
@@ -311,12 +312,12 @@ def test_orphan_cleanup_restores_prior_deletions_on_failure(
 
     def fail_on_b(path: Path, *args, **kwargs):
         if path.name == "b.md":
-            raise OSError("simulated orphan cleanup failure")
+            raise error("simulated orphan cleanup failure")
         return original_unlink(path, *args, **kwargs)
 
     monkeypatch.setattr(Path, "unlink", fail_on_b)
 
-    with pytest.raises(OSError, match="simulated orphan cleanup failure"):
+    with pytest.raises(error, match="simulated orphan cleanup failure"):
         _publish_constitution((_molecule(),), b"# New\n", tmp_path)
 
     assert (live / "constitution.md").read_bytes() == b"# Old\n"
