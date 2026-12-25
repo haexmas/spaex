@@ -434,3 +434,5 @@ def test_check_accepts_a_constitution_published_without_fragments(
 
     (fixture["consumer"] / ".spaex/constitution.md").write_text("# edited\n", encoding="utf-8")
     assert main(["--repo-root", consumer, "constitution", "build", "--check"]) == 1
+    (fixture["consumer"] / ".spaex/constitution.md").unlink()
+    assert main(["--repo-root", consumer, "constitution", "build", "--check"]) == 1
