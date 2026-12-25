@@ -78,12 +78,13 @@ def run_constitution_build(args: argparse.Namespace) -> int:
     check_only = bool(getattr(args, "check_only", False))
 
     if check_only:
-        resolved, project_local = _build_inputs(repo_root, state_root)
+        resolved, project_local, published = _build_inputs(repo_root, state_root)
         return _check_build(
             repo_root=repo_root,
             state_root=state_root,
             resolved=resolved,
             project_local=project_local,
+            published=published,
         )
 
     # The same locks as install and analyze, which write the same files.
@@ -92,7 +93,7 @@ def run_constitution_build(args: argparse.Namespace) -> int:
     with ManifestLockContext(
         active_manifest_lock_path(repo_root), timeout_seconds=timeout
     ), ConstitutionWriterLock(paths.mutex, OwnerToken.emit()):
-        resolved, project_local = _build_inputs(repo_root, state_root)
+        resolved, project_local, _published = _build_inputs(repo_root, state_root)
         outcome = behavior_orchestrate.run(
             repo_root=repo_root,
             state_root=state_root,
@@ -105,13 +106,15 @@ def run_constitution_build(args: argparse.Namespace) -> int:
 
 def _build_inputs(
     repo_root: Path, state_root: Path
-) -> tuple[list[ResolvedMolecule], Sequence[BehaviorFragment]]:
+) -> tuple[list[ResolvedMolecule], Sequence[BehaviorFragment], bytes | None]:
+    """Molecules, project-local fragments and the `atoms.constitution` bytes, if any."""
     manifest = _load_consumer_manifest(repo_root)
     project_local = project_local_from_config(
         getattr(manifest, "local_fragments", ()), repo_root=repo_root
     )
-    _contributions, resolved = resolve_install_inputs(manifest, state_root)
-    return resolved, project_local
+    contributions, resolved = resolve_install_inputs(manifest, state_root)
+    published = b"\n".join(c.body for c in contributions) if contributions else None
+    return resolved, project_local, published
 
 
 _CHECK_MESSAGES = {
@@ -127,6 +130,7 @@ def _check_build(
     state_root: Path,
     resolved: Sequence[ResolvedMolecule],
     project_local: Sequence[BehaviorFragment],
+    published: bytes | None,
 ) -> int:
     """`--check`: compare the file with a fresh render and the analysis state.
 
@@ -148,15 +152,16 @@ def _check_build(
                 ".spaex/constitution.md is absent as expected\n"
             )
             return exit_codes.SUCCESS
-        if not behavior_render.is_composed(path.read_text(encoding="utf-8")):
+        if path.read_bytes() == published:
             sys.stdout.write(
                 "spaex constitution build --check: no active fragments, "
-                ".spaex/constitution.md comes from `atoms.constitution`\n"
+                ".spaex/constitution.md is current\n"
             )
             return exit_codes.SUCCESS
         sys.stdout.write(
             "spaex constitution build --check: .spaex/constitution.md exists but "
-            "no fragment is active; run `spaex install` to remove it\n"
+            "no fragment is active and no molecule publishes this text; "
+            "run `spaex install` to fix it\n"
         )
         return 1
     existing = path.read_text(encoding="utf-8") if path.exists() else None

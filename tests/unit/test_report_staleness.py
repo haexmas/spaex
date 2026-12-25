@@ -9,10 +9,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from spaex.behavior.composer.prompt import effective_prompt_sha256, load_effective_check_prompt
 from spaex.behavior.decisions import DECISIONS_FILENAME, Checked, DecisionStore, save
 from spaex.behavior.fragment import BehaviorFragment
 from spaex.behavior.state import expected_text, fragments_fingerprint
+from spaex.model.install_lock import InstallLock, MoleculeEntry
 from spaex.report.staleness import check_constitution_staleness, constitution_state
 
 _FRAGMENT_TEXT = (
@@ -152,9 +155,20 @@ def test_no_fragments_and_no_file_is_not_stale(tmp_path: Path) -> None:
     assert check_constitution_staleness(tmp_path) is False
 
 
-def test_a_published_constitution_that_was_not_composed_is_not_stale(tmp_path: Path) -> None:
+@pytest.mark.parametrize("owned", [True, False])
+def test_a_verbatim_constitution_is_stale_only_without_an_owner(
+    tmp_path: Path, owned: bool
+) -> None:
     """`atoms.constitution` publishes the file verbatim, without any fragment."""
     (tmp_path / ".spaex").mkdir()
     (tmp_path / ".spaex/constitution.md").write_text("# Example\n\nBe kind.\n", encoding="utf-8")
+    entry = MoleculeEntry(
+        id=_MOLECULE_ID,
+        source="https://example.com/publisher",
+        revision="a" * 40,
+        paths=(".spaex/constitution.md",) if owned else (),
+    )
+    lock = InstallLock("4", "g_20260101T000000Z_0000", (entry,))
+    (tmp_path / ".spaex/install.lock").write_bytes(lock.to_json_bytes())
 
-    assert check_constitution_staleness(tmp_path) is False
+    assert check_constitution_staleness(tmp_path) is not owned

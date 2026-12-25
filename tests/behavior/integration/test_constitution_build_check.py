@@ -431,3 +431,6 @@ def test_check_accepts_a_constitution_published_without_fragments(
     capsys.readouterr()
     assert main(["--repo-root", consumer, "status", "--format", "json"]) == 0
     assert json.loads(capsys.readouterr().out)["drift"] == []
+
+    (fixture["consumer"] / ".spaex/constitution.md").write_text("# edited\n", encoding="utf-8")
+    assert main(["--repo-root", consumer, "constitution", "build", "--check"]) == 1
