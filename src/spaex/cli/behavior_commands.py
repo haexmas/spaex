@@ -20,7 +20,14 @@ from spaex.behavior.fragment import BehaviorFragment
 from spaex.behavior.materialize import project_local_from_config
 from spaex.cli.install import _load_consumer_manifest
 from spaex.constitution.resolve import ResolvedMolecule, resolve_install_inputs
-from spaex.io.state import default_state_root
+from spaex.install.lock import OwnerToken
+from spaex.install.manifest_lock import (
+    DEFAULT_LOCK_TIMEOUT_SECONDS,
+    ManifestLockContext,
+    active_manifest_lock_path,
+)
+from spaex.io.state import default_state_root, transaction_paths
+from spaex.io.writer_lock import ConstitutionWriterLock
 from spaex.paths import composed_constitution_path
 from spaex.util import exit_codes
 from spaex.util.errors import HaexError
@@ -70,13 +77,8 @@ def run_constitution_build(args: argparse.Namespace) -> int:
     state_root = default_state_root()
     check_only = bool(getattr(args, "check_only", False))
 
-    manifest = _load_consumer_manifest(repo_root)
-    project_local = project_local_from_config(
-        getattr(manifest, "local_fragments", ()), repo_root=repo_root
-    )
-    _contributions, resolved = resolve_install_inputs(manifest, state_root)
-
     if check_only:
+        resolved, project_local = _build_inputs(repo_root, state_root)
         return _check_build(
             repo_root=repo_root,
             state_root=state_root,
@@ -84,14 +86,32 @@ def run_constitution_build(args: argparse.Namespace) -> int:
             project_local=project_local,
         )
 
-    outcome = behavior_orchestrate.run(
-        repo_root=repo_root,
-        state_root=state_root,
-        resolved=resolved,
-        project_local=project_local,
-    )
+    # The same locks as install and analyze, which write the same files.
+    timeout = getattr(args, "lock_timeout", DEFAULT_LOCK_TIMEOUT_SECONDS)
+    paths = transaction_paths(repo_root, state_root)
+    with ManifestLockContext(
+        active_manifest_lock_path(repo_root), timeout_seconds=timeout
+    ), ConstitutionWriterLock(paths.mutex, OwnerToken.emit()):
+        resolved, project_local = _build_inputs(repo_root, state_root)
+        outcome = behavior_orchestrate.run(
+            repo_root=repo_root,
+            state_root=state_root,
+            resolved=resolved,
+            project_local=project_local,
+        )
     _report_constitution_build(outcome)
     return exit_codes.SUCCESS
+
+
+def _build_inputs(
+    repo_root: Path, state_root: Path
+) -> tuple[list[ResolvedMolecule], Sequence[BehaviorFragment]]:
+    manifest = _load_consumer_manifest(repo_root)
+    project_local = project_local_from_config(
+        getattr(manifest, "local_fragments", ()), repo_root=repo_root
+    )
+    _contributions, resolved = resolve_install_inputs(manifest, state_root)
+    return resolved, project_local
 
 
 _CHECK_MESSAGES = {
@@ -221,7 +241,7 @@ def _any_runtime_bootstrapped() -> bool:
         try:
             if bootstrap.check([runtime]):
                 return True
-        except HaexError:
+        except (HaexError, OSError, ValueError):
             continue
     return False
 

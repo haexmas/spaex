@@ -348,6 +348,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     except HaexError as exc:
         emit_refuse(exc)
         return exc.exit_code
+    except (OSError, ValueError) as exc:
+        # Unreadable or malformed input a command did not map to its own refusal.
+        failure = HaexError(
+            message=f"{args.command} failed: {exc}",
+            diagnostic_key="command-failed",
+            exit_code=exit_codes.INPUT_REFUSE,
+        )
+        emit_refuse(failure)
+        return failure.exit_code
 
     parser.error(f"unknown command: {args.command}")
     return exit_codes.USAGE

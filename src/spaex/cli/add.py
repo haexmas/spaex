@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 from typing import TypeVar
 
+from spaex.cli.install import _load_consumer_manifest
 from spaex.cli.reinstall_options import add_reinstall_arguments, reinstall_kwargs
 from spaex.cli.singleton_categories import refuse_singleton_conflict
 from spaex.git import publisher_fetch
@@ -312,7 +313,7 @@ def run(args: argparse.Namespace) -> int:
         molecule_ids = _select_molecule_ids(args, publisher)
         _verify_ids_in_source(molecule_ids, publisher)
 
-        current_manifest = ConsumerManifest.from_json(path.read_bytes())
+        current_manifest = _load_consumer_manifest(repo_root)
         if getattr(args, "local", False):
             return _add_local(
                 args, repo_root, lock, current_manifest, canonical_source, sha,
