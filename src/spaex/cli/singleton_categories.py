@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from spaex.git import publisher_fetch
 from spaex.git import show as git_show
-from spaex.git.cache import clone_dir
 from spaex.model.atom_category import LEGACY_CONSTITUTION_CATEGORY
 from spaex.model.consumer_manifest import ConsumerManifest
 from spaex.model.molecule_manifest import MoleculeManifest
@@ -68,18 +68,20 @@ def _existing_category_owners(
     manifest: ConsumerManifest,
     state_root: Path,
     category: str,
+    incoming_ids: set[str],
 ) -> tuple[str, ...]:
-    """Return currently-adopted molecule ids that declare ``category``.
+    """Return adopted molecule ids outside ``incoming_ids`` that declare ``category``.
 
-    Reads publisher and molecule manifests from the existing publisher clones.
-    A missing clone is treated as "no owner" for this pre-check — install
-    itself will surface any clone-availability refusal downstream.
+    Reads publisher and molecule manifests from the publisher clones, fetching
+    a pinned revision this machine does not have yet: treating it as "no owner"
+    would let the add break the rule, because install fetches it afterwards.
     """
     owners: list[str] = []
     for compound in manifest.compounds:
-        repo_dir = clone_dir(state_root, compound.source)
-        if not repo_dir.is_dir():
+        remaining = [mid for mid in compound.molecules if mid not in incoming_ids]
+        if not remaining:
             continue
+        repo_dir = publisher_fetch.ensure_object(compound.source, compound.revision, state_root)
         try:
             publisher_bytes = git_show.show_bytes(
                 repo_dir,
@@ -90,7 +92,7 @@ def _existing_category_owners(
             publisher = PublisherManifest.from_json(publisher_bytes)
         except (ValueError, KeyError, HaexError):
             continue
-        for mid in compound.molecules:
+        for mid in remaining:
             entry = publisher.molecules.get(mid)
             if entry is None:
                 continue
@@ -145,10 +147,8 @@ def refuse_singleton_conflict(
                     "adding": ",".join(unique_adding),
                 },
             )
-        current_owners = tuple(
-            owner
-            for owner in _existing_category_owners(existing_manifest, state_root, category)
-            if owner not in incoming_set
+        current_owners = _existing_category_owners(
+            existing_manifest, state_root, category, incoming_set
         )
         if current_owners:
             raise refuse_exc(

@@ -34,17 +34,10 @@ class InstallLockGenerationInconsistentError(HaexError):
 
 
 @dataclass
-class PublisherCloneUnavailableError(HaexError):
-    diagnostic_key: str = "publisher-clone-unavailable"
-    exit_code: int = exit_codes.IO_REFUSE
-    hint: str = "Ensure the publisher clone exists under $SPAEX_STATE/repos/."
-
-
-@dataclass
 class PinnedRevisionNotFoundError(HaexError):
     diagnostic_key: str = "pinned-revision-not-found"
     exit_code: int = exit_codes.IO_REFUSE
-    hint: str = "Fetch the missing revision into the publisher clone."
+    hint: str = "Verify the publisher is reachable via git and still has the pinned revision."
 
 
 @dataclass

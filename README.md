@@ -188,7 +188,7 @@ Not part of spaex. That is a separate project: [haex-vault](https://github.com/h
 
 ## Environment variable
 
-`spaex` honors `$SPAEX_STATE` for the per-invocation publisher-clone state directory. Unset falls back to `~/.local/share/spaex/`.
+`spaex` honors `$SPAEX_STATE` for the per-invocation publisher-clone state directory. Unset falls back to `~/.local/share/spaex/`. `spaex install` fetches every pinned revision that is missing there, so a fresh machine needs network access to the publishers once.
 
 ## Documentation
 

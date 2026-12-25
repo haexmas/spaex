@@ -72,9 +72,20 @@ def test_active_writer_is_excluded(
     assert "key=constitution-writer-busy" in proc.stderr
 
 
-def test_unavailable_pinned_sha_refuses_untouched(single_source_constitution_fixture: dict) -> None:
+@pytest.mark.parametrize("cached", [True, False])
+def test_unavailable_pinned_sha_refuses_untouched(
+    single_source_constitution_fixture: dict, monkeypatch: pytest.MonkeyPatch, cached: bool
+) -> None:
     consumer = single_source_constitution_fixture["consumer"]
     state_root = single_source_constitution_fixture["state_root"]
+
+    # git reaches the publisher locally, never over the network.
+    publisher = single_source_constitution_fixture["publisher"]
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", f"url.{publisher.as_uri()}.insteadOf")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", single_source_constitution_fixture["canonical"])
+    if not cached:
+        shutil.rmtree(state_root)
 
     manifest_path = consumer / ".spaex/manifest.json"
     data = json.loads(manifest_path.read_text())
