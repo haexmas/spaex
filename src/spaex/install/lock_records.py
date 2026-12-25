@@ -172,9 +172,8 @@ def hook_only_records(
     replace the last valid published behavior generation. This keeps
     install.lock's molecule list useful for both the legacy
     ``atoms.constitution`` path and the canonical ``atoms.behavior`` path.
-    Hook-only records still use ``paths=()``. Records only appear here for
-    molecules whose hook reached a status, whose Spec Kit integration was
-    selected, or which contributed behavior fragments.
+    Every other molecule is recorded too, with ``paths=()``: one that ships
+    only ``external_skills`` would otherwise count as never installed.
     """
     speckit_records = speckit_records or {}
     records: list[MoleculeEntry] = []
@@ -182,16 +181,6 @@ def hook_only_records(
         if record.molecule_id in contributing_ids:
             continue
         has_behavior = has_behavior_fragments((record,))
-        has_hook_or_speckit = (
-            record.install_hook is not None or record.molecule_id in speckit_records
-        )
-        has_recorded_hook_or_speckit = (
-            record.molecule_id in hook_status or record.molecule_id in speckit_records
-        )
-        if not has_behavior and (
-            not has_hook_or_speckit or not has_recorded_hook_or_speckit
-        ):
-            continue
         records.append(
             MoleculeEntry(
                 id=record.molecule_id,

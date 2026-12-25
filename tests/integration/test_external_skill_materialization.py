@@ -122,3 +122,44 @@ def test_external_skill_reference_is_absent_from_install_lock(
     molecule_entry = next(m for m in lock_data["molecules"] if m["id"] == _MOLECULE_ID)
     assert molecule_entry["paths"] == [".spaex/constitution.md"]
     assert not (consumer / _SKILL_PATH).exists()
+
+
+@pytest.mark.parametrize("local", [False, True])
+def test_status_reports_a_molecule_with_only_external_skills_as_installed(
+    tmp_path: Path, haex_add_helpers, monkeypatch, capsys, local: bool
+) -> None:
+    """The lock records every resolved molecule, also one that writes no file."""
+    from spaex.cli.main import main
+
+    canonical, head, state_root = haex_add_helpers["make_publisher"](
+        tmp_path,
+        {
+            _MOLECULE_ID: {
+                "path": "with-skill",
+                "version": "1.0.0",
+                "atoms": {},
+                "manifest_extra": {
+                    "external_skills": [
+                        {
+                            "repository": _SKILL_REPO,
+                            "revision": _SKILL_REVISION,
+                            "path": _SKILL_PATH,
+                        }
+                    ]
+                },
+            }
+        },
+    )
+    consumer = haex_add_helpers["make_consumer"](tmp_path)
+    _git(consumer, "init", "-q")
+    haex_add_helpers["run_add"](
+        consumer, state_root, monkeypatch,
+        source_url=canonical, molecule_ids=_MOLECULE_ID, revision=head, local=local,
+    )
+    capsys.readouterr()
+
+    assert main(["--repo-root", str(consumer), "status", "--format", "json"]) == 0
+
+    payload = json.loads(capsys.readouterr().out)
+    assert [m["install_state"] for m in payload["molecules"]] == ["installed"]
+    assert payload["drift"] == []
