@@ -13,7 +13,7 @@ import pytest
 
 from spaex.git import revparse
 from spaex.git.cache import clone_dir
-from spaex.git.molecule_store import get_or_extract
+from spaex.git.molecule_store import get_or_extract, tree_dir
 from spaex.util.errors import MoleculeTreeExtractionError, MoleculeTreePathNotFoundError
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git binary required")
@@ -194,8 +194,7 @@ def test_nonexistent_molecule_path_fails_distinctly(tmp_path: Path) -> None:
     with pytest.raises(MoleculeTreePathNotFoundError):
         get_or_extract(repo_dir, _SOURCE_URL, canonical_sha, "widgets/nope", state_root)
 
-    digest = clone_dir(state_root, _SOURCE_URL).name
-    would_be_final_dir = state_root / "molecule-store" / digest / canonical_sha / "widgets" / "nope"
+    would_be_final_dir = tree_dir(state_root, _SOURCE_URL, canonical_sha, "widgets/nope")
     assert not would_be_final_dir.exists()
 
 
@@ -210,8 +209,7 @@ def test_tracked_file_at_molecule_path_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(MoleculeTreeExtractionError):
         get_or_extract(repo_dir, _SOURCE_URL, canonical_sha, "mol", state_root)
 
-    final_dir = state_root / "molecule-store" / clone_dir(state_root, _SOURCE_URL).name
-    assert not (final_dir / canonical_sha / "mol").exists()
+    assert not tree_dir(state_root, _SOURCE_URL, canonical_sha, "mol").exists()
 
 
 def test_empty_archive_succeeds_with_empty_directory(tmp_path: Path) -> None:
@@ -244,3 +242,24 @@ def test_empty_archive_succeeds_with_empty_directory(tmp_path: Path) -> None:
 
     assert materialized.is_dir()
     assert list(materialized.iterdir()) == []
+
+
+@pytest.mark.parametrize("order", [("outer", "outer/inner"), ("outer/inner", "outer")])
+def test_nested_molecule_paths_are_each_complete(tmp_path: Path, order: tuple[str, str]) -> None:
+    """One molecule's directory may contain another's, in either extraction order."""
+    publisher = tmp_path / "publisher"
+    sha = _publish_molecule(
+        publisher,
+        {"outer/manifest.json": b'{"id":"o"}', "outer/inner/manifest.json": b'{"id":"i"}'},
+    )
+    state_root = tmp_path / "state"
+    repo_dir = _clone(state_root, _SOURCE_URL, publisher)
+
+    trees = {
+        path: get_or_extract(repo_dir, _SOURCE_URL, sha, path, state_root) for path in order
+    }
+
+    assert (trees["outer"] / "manifest.json").read_bytes() == b'{"id":"o"}'
+    assert (trees["outer/inner"] / "manifest.json").read_bytes() == b'{"id":"i"}'
+    files = {p.relative_to(trees["outer"]).as_posix() for p in trees["outer"].rglob("*")}
+    assert files == {"manifest.json", "inner", "inner/manifest.json"}

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from spaex.git.cache import clone_dir
-from spaex.git.molecule_store import get_or_extract
+from spaex.git.molecule_store import get_or_extract, tree_dir
 from spaex.util.errors import MoleculeTreeExtractionError
 
 pytestmark = pytest.mark.skipif(
@@ -138,8 +138,7 @@ def test_interrupted_materialization_does_not_corrupt_final_path(
         get_or_extract(repo_dir, _CANONICAL, sha, "mol", state_root)
     assert isinstance(error.value.__cause__, OSError)
 
-    source_digest = clone_dir(state_root, _CANONICAL).name
-    final_dir = state_root / "molecule-store" / source_digest / sha / "mol"
+    final_dir = tree_dir(state_root, _CANONICAL, sha, "mol")
     assert not final_dir.exists(), (
         "interrupted materialization must not leave a partial final_dir; "
         f"found: {final_dir}"
