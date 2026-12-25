@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 
 SCRIPT = Path(__file__).parents[2] / ".review-state" / "review_state.py"
-STORE_SCRIPT = SCRIPT.with_name("ledger_store.py")
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -25,8 +24,8 @@ def _repo(tmp_path: Path) -> Path:
     _git(repo, "config", "user.name", "Test")
     _git(repo, "config", "user.email", "test@example.invalid")
     (repo / ".review-state").mkdir()
-    (repo / ".review-state" / "review_state.py").write_bytes(SCRIPT.read_bytes())
-    (repo / ".review-state" / "ledger_store.py").write_bytes(STORE_SCRIPT.read_bytes())
+    for module in SCRIPT.parent.glob("*.py"):
+        (repo / ".review-state" / module.name).write_bytes(module.read_bytes())
     (repo / "sample.py").write_text("value = 1\n", encoding="utf-8")
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "test: create clean repository")
@@ -123,7 +122,7 @@ def test_reconcile_keeps_deleted_anchor_open_for_inspection(tmp_path: Path) -> N
     repo = _repo(tmp_path)
     (repo / "sample.py").unlink()
     _commit(repo, "sample.py")
-    _record(repo, [_finding()])
+    _record(repo, [_finding() | {"removed_code": True}])
 
     result = _run(repo, "reconcile", "--scope", "pr-test")
 
@@ -161,6 +160,8 @@ def test_same_anchor_keeps_distinct_findings_and_deduplicates_repeats(tmp_path: 
 
 def test_record_rejects_one_key_for_distinct_findings(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
+    (repo / "sample.py").write_text("value = 1\nvalue = 2\n", encoding="utf-8")
+    _commit(repo, "sample.py")
     first = _finding()
     second = _finding(anchor="value = 2", title="Missing validation") | {
         "key": first["key"]
