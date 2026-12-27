@@ -248,7 +248,7 @@ def test_record_migrates_v1_rejection_and_preserves_its_identity(tmp_path: Path)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["suppressed"][0]["id"] == "RV-1"
     migrated = json.loads(ledger_path.read_text(encoding="utf-8"))
-    assert migrated["version"] == 2
+    assert migrated["version"] == 3
     assert migrated["findings"][0]["problem_key"] == finding["key"]
 
 
